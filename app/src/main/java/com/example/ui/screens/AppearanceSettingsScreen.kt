@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -33,7 +34,6 @@ import androidx.compose.material.icons.outlined.FontDownload
 import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.RestartAlt
-import androidx.compose.material.icons.outlined.School
 import androidx.compose.material.icons.outlined.TextFields
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -57,9 +57,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.R
 import com.example.data.local.AppAppearanceConfig
 import com.example.data.local.AppColorPreset
 import com.example.data.local.AppFontPreset
@@ -144,18 +147,18 @@ fun AppearanceSettingsScreen(
         ) {
           Row(verticalAlignment = Alignment.CenterVertically) {
             Surface(
-              color = MaterialTheme.colorScheme.secondary,
-              shape = RoundedCornerShape(10.dp),
-              modifier = Modifier.size(36.dp),
+              color = Color.White,
+              shape = CircleShape,
+              modifier = Modifier.size(42.dp),
             ) {
-              Box(contentAlignment = Alignment.Center) {
-                Icon(
-                  imageVector = Icons.Outlined.School,
-                  contentDescription = null,
-                  tint = MaterialTheme.colorScheme.onSecondary,
-                  modifier = Modifier.size(20.dp),
-                )
-              }
+              Image(
+                painter = painterResource(id = R.drawable.logo_sdi_attamam),
+                contentDescription = "Logo SD Islam At-Tamam",
+                contentScale = ContentScale.Fit,
+                modifier = Modifier
+                  .fillMaxSize()
+                  .padding(4.dp),
+              )
             }
             Spacer(modifier = Modifier.width(10.dp))
             Column {

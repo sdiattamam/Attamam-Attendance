@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -25,7 +26,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Email
 import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.School
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.outlined.WifiFind
@@ -102,11 +102,11 @@ fun LoginScreen(
       Box(
         modifier = Modifier
           .fillMaxWidth()
-          .height(250.dp),
+          .height(280.dp),
       ) {
         Image(
-          painter = painterResource(id = R.drawable.img_school_banner_1797992587824),
-          contentDescription = "Ilustrasi lingkungan SD Islam At-Tamam",
+          painter = painterResource(id = R.drawable.bg_school_building),
+          contentDescription = "Foto gedung SD Islam At-Tamam",
           contentScale = ContentScale.Crop,
           modifier = Modifier.fillMaxSize(),
         )
@@ -115,9 +115,10 @@ fun LoginScreen(
             .fillMaxSize()
             .background(
               Brush.verticalGradient(
-                colors = listOf(
-                  Color.Black.copy(alpha = 0.25f),
-                  MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
+                colorStops = arrayOf(
+                  0.0f to Color.Black.copy(alpha = 0.14f),
+                  0.45f to Color.Black.copy(alpha = 0.36f),
+                  1.0f to MaterialTheme.colorScheme.primary.copy(alpha = 0.88f),
                 )
               )
             )
@@ -130,18 +131,19 @@ fun LoginScreen(
           verticalArrangement = Arrangement.Bottom,
         ) {
           Surface(
-            color = MaterialTheme.colorScheme.secondary,
-            shape = RoundedCornerShape(12.dp),
-            modifier = Modifier.size(44.dp),
+            color = Color.White,
+            shape = CircleShape,
+            shadowElevation = 4.dp,
+            modifier = Modifier.size(68.dp),
           ) {
-            Box(contentAlignment = Alignment.Center) {
-              Icon(
-                imageVector = Icons.Outlined.School,
-                contentDescription = "Ikon sekolah",
-                tint = MaterialTheme.colorScheme.onSecondary,
-                modifier = Modifier.size(24.dp),
-              )
-            }
+            Image(
+              painter = painterResource(id = R.drawable.logo_sdi_attamam),
+              contentDescription = "Logo SD Islam At-Tamam",
+              contentScale = ContentScale.Fit,
+              modifier = Modifier
+                .fillMaxSize()
+                .padding(6.dp),
+            )
           }
           Spacer(modifier = Modifier.height(12.dp))
           val appearance = LocalAppAppearance.current
