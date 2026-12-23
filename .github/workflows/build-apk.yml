@@ -39,9 +39,18 @@ jobs:
             printf 'SUPABASE_ANON_KEY=%s\n' "$SUPABASE_ANON_KEY"
           } > .env
 
-      - name: Ensure debug.keystore exists
+      - name: Ensure consistent debug.keystore exists
+        env:
+          DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
         run: |
-          if [ ! -f debug.keystore ]; then
+          if [ -n "$DEBUG_KEYSTORE_BASE64" ]; then
+            echo "Menggunakan keystore tetap dari GitHub Secret DEBUG_KEYSTORE_BASE64..."
+            printf '%s' "$DEBUG_KEYSTORE_BASE64" | tr -d ' \n\r\t' | base64 -d > debug.keystore
+          elif [ -f debug.keystore.base64 ]; then
+            echo "Menggunakan keystore tetap dari file debug.keystore.base64 di repository..."
+            tr -d ' \n\r\t' < debug.keystore.base64 | base64 -d > debug.keystore
+          elif [ ! -f debug.keystore ]; then
+            echo "Peringatan: keystore tetap tidak ditemukan, membuat keystore sementara baru..."
             keytool -genkeypair -v \
               -keystore debug.keystore \
               -storepass android \

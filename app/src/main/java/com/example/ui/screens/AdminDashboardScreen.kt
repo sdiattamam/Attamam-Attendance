@@ -28,16 +28,21 @@ import androidx.compose.material.icons.outlined.AdminPanelSettings
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.EventNote
 import androidx.compose.material.icons.outlined.Face
 import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.outlined.HourglassEmpty
+import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.VerifiedUser
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -49,6 +54,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -63,6 +69,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.example.data.local.AppThemeMode
 import com.example.data.model.Attendance
 import com.example.data.model.AttendanceStatus
 import com.example.data.model.DailyAttendanceFilter
@@ -81,6 +88,7 @@ import com.example.ui.components.InlineStatusBanner
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.StatusPill
 import com.example.ui.components.SummaryStatCard
+import com.example.ui.components.ThemeModeToggleButton
 import com.example.ui.theme.StatusError
 import com.example.ui.theme.StatusErrorContainer
 import com.example.ui.theme.StatusInfo
@@ -112,7 +120,9 @@ fun AdminDashboardScreen(
   onBuildExcelBytes: (schoolName: String, primaryHexRgb: String) -> ByteArray,
   onExportSuccess: (String) -> Unit,
   onExportError: (String) -> Unit,
+  onOpenNotificationSettings: () -> Unit,
   onOpenAppearanceSettings: () -> Unit,
+  onSetThemeMode: (AppThemeMode) -> Unit,
   onRefresh: () -> Unit,
   onShiftDate: (Int) -> Unit,
   onUpdateRole: (targetUserId: String, newRole: String) -> Unit,
@@ -131,6 +141,10 @@ fun AdminDashboardScreen(
   onDeleteLocation: (locationId: String) -> Unit,
   onReviewLeave: (requestId: String, newStatus: LeaveStatus) -> Unit,
   onRequestPhotoUrl: (attendanceId: String, storedPath: String?) -> Unit,
+  onDeleteAttendance: (attendance: Attendance, employeeName: String) -> Unit,
+  onDeleteAttendancesForDate: () -> Unit,
+  onDeleteAttendancesForPeriod: () -> Unit,
+  onDeleteAllAttendances: () -> Unit,
   onCaptureCurrentGps: suspend (LocationHelper) -> Result<Pair<Double, Double>>,
   onClearActionState: () -> Unit,
 ) {
@@ -188,7 +202,21 @@ fun AdminDashboardScreen(
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
           }
-          Row {
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            ThemeModeToggleButton(
+              onSetThemeMode = onSetThemeMode,
+              testTag = "admin_theme_toggle_button",
+            )
+            IconButton(
+              onClick = onOpenNotificationSettings,
+              modifier = Modifier.testTag("admin_notifications_button"),
+            ) {
+              Icon(
+                imageVector = Icons.Outlined.NotificationsActive,
+                contentDescription = "Atur notifikasi pengingat absen",
+                tint = MaterialTheme.colorScheme.primary,
+              )
+            }
             IconButton(
               onClick = onOpenAppearanceSettings,
               modifier = Modifier.testTag("admin_appearance_button"),
@@ -249,14 +277,19 @@ fun AdminDashboardScreen(
         )
         AdminSection.KEHADIRAN -> AdminDailyAttendanceContent(
           uiState = uiState,
+          isAdmin = isAdmin,
           onShiftDate = onShiftDate,
           onSearchQueryChange = onSearchQueryChange,
           onStatusFilterChange = onDailyStatusFilterChange,
           onDepartmentFilterChange = onDepartmentFilterChange,
           onRequestPhotoUrl = onRequestPhotoUrl,
+          onDeleteAttendance = onDeleteAttendance,
+          onDeleteAttendancesForDate = onDeleteAttendancesForDate,
+          onDeleteAllAttendances = onDeleteAllAttendances,
         )
         AdminSection.REKAP -> AdminRecapTabContent(
           uiState = uiState,
+          isAdmin = isAdmin,
           recapRows = filteredRecapRows,
           onSelectPeriodType = onSelectReportPeriodType,
           onShiftPeriod = onShiftReportPeriod,
@@ -264,6 +297,7 @@ fun AdminDashboardScreen(
           onBuildExcelBytes = onBuildExcelBytes,
           onExportSuccess = onExportSuccess,
           onExportError = onExportError,
+          onDeletePeriodAttendances = onDeleteAttendancesForPeriod,
         )
         AdminSection.RANKING -> AdminLeaderboardTabContent(
           uiState = uiState,
@@ -511,12 +545,164 @@ private fun PendingLeaveApprovalCard(
 @Composable
 private fun AdminDailyAttendanceContent(
   uiState: AdminUiState,
+  isAdmin: Boolean,
   onShiftDate: (Int) -> Unit,
   onSearchQueryChange: (String) -> Unit,
   onStatusFilterChange: (DailyAttendanceFilter) -> Unit,
   onDepartmentFilterChange: (String?) -> Unit,
   onRequestPhotoUrl: (String, String?) -> Unit,
+  onDeleteAttendance: (Attendance, String) -> Unit,
+  onDeleteAttendancesForDate: () -> Unit,
+  onDeleteAllAttendances: () -> Unit,
 ) {
+  var pendingSingleDelete by remember { mutableStateOf<Pair<Attendance, String>?>(null) }
+  var showBulkDeleteOptions by remember { mutableStateOf(false) }
+  var showConfirmDeleteDate by remember { mutableStateOf(false) }
+  var showConfirmDeleteAll by remember { mutableStateOf(false) }
+  var deleteAllConfirmText by remember { mutableStateOf("") }
+
+  pendingSingleDelete?.let { (att, empName) ->
+    AlertDialog(
+      onDismissRequest = { pendingSingleDelete = null },
+      title = { Text("Hapus Riwayat Kehadiran?") },
+      text = {
+        Text(
+          "Hapus catatan kehadiran $empName pada ${DateTimeHelper.formatDisplayDate(att.date)} " +
+            "(Masuk: ${DateTimeHelper.formatDisplayTime(att.clockInTime)}, " +
+            "Pulang: ${DateTimeHelper.formatDisplayTime(att.clockOutTime)})?\n\n" +
+            "Data dan foto bukti tidak dapat dikembalikan.",
+        )
+      },
+      confirmButton = {
+        Button(
+          onClick = {
+            onDeleteAttendance(att, empName)
+            pendingSingleDelete = null
+          },
+          colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+          modifier = Modifier.testTag("admin_confirm_delete_single_attendance"),
+        ) { Text("Hapus") }
+      },
+      dismissButton = {
+        TextButton(onClick = { pendingSingleDelete = null }) { Text("Batal") }
+      },
+    )
+  }
+
+  if (showBulkDeleteOptions) {
+    AlertDialog(
+      onDismissRequest = { showBulkDeleteOptions = false },
+      title = { Text("Hapus Massal Riwayat Kehadiran") },
+      text = {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+          Text(
+            text = "Pilih cakupan penghapusan data kehadiran (khusus Admin):",
+            style = MaterialTheme.typography.bodyMedium,
+          )
+          OutlinedButton(
+            onClick = {
+              showBulkDeleteOptions = false
+              showConfirmDeleteDate = true
+            },
+            enabled = uiState.attendances.isNotEmpty(),
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier
+              .fillMaxWidth()
+              .height(48.dp)
+              .testTag("admin_bulk_delete_date_option"),
+          ) {
+            Text("Tanggal Ini (${uiState.attendances.size} catatan)")
+          }
+          Button(
+            onClick = {
+              showBulkDeleteOptions = false
+              deleteAllConfirmText = ""
+              showConfirmDeleteAll = true
+            },
+            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier
+              .fillMaxWidth()
+              .height(48.dp)
+              .testTag("admin_bulk_delete_all_option"),
+          ) {
+            Text("Hapus Seluruh Riwayat (Semua Tanggal)")
+          }
+        }
+      },
+      confirmButton = {},
+      dismissButton = {
+        TextButton(onClick = { showBulkDeleteOptions = false }) { Text("Batal") }
+      },
+    )
+  }
+
+  if (showConfirmDeleteDate) {
+    AlertDialog(
+      onDismissRequest = { showConfirmDeleteDate = false },
+      title = { Text("Hapus Semua pada Tanggal Ini?") },
+      text = {
+        Text(
+          "Sebanyak ${uiState.attendances.size} riwayat kehadiran pada ${DateTimeHelper.formatDisplayDate(uiState.selectedDate)} " +
+            "beserta foto buktinya akan dihapus permanen."
+        )
+      },
+      confirmButton = {
+        Button(
+          onClick = {
+            showConfirmDeleteDate = false
+            onDeleteAttendancesForDate()
+          },
+          colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+          modifier = Modifier.testTag("admin_confirm_delete_date_button"),
+        ) { Text("Ya, Hapus Tanggal Ini") }
+      },
+      dismissButton = {
+        TextButton(onClick = { showConfirmDeleteDate = false }) { Text("Batal") }
+      },
+    )
+  }
+
+  if (showConfirmDeleteAll) {
+    val canProceed = deleteAllConfirmText.trim().equals("HAPUS", ignoreCase = true)
+    AlertDialog(
+      onDismissRequest = { showConfirmDeleteAll = false },
+      title = { Text("Hapus SELURUH Riwayat?") },
+      text = {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+          Text(
+            text = "Tindakan ini akan menghapus SEMUA riwayat kehadiran dari seluruh pegawai dan semua tanggal secara permanen. Ketik HAPUS untuk melanjutkan.",
+            style = MaterialTheme.typography.bodyMedium,
+          )
+          OutlinedTextField(
+            value = deleteAllConfirmText,
+            onValueChange = { deleteAllConfirmText = it },
+            label = { Text("Ketik HAPUS") },
+            singleLine = true,
+            modifier = Modifier
+              .fillMaxWidth()
+              .testTag("admin_delete_all_confirm_input"),
+          )
+        }
+      },
+      confirmButton = {
+        Button(
+          onClick = {
+            showConfirmDeleteAll = false
+            onDeleteAllAttendances()
+          },
+          enabled = canProceed,
+          colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+          modifier = Modifier.testTag("admin_confirm_delete_all_button"),
+        ) { Text("Hapus Semua") }
+      },
+      dismissButton = {
+        TextButton(onClick = { showConfirmDeleteAll = false }) { Text("Batal") }
+      },
+    )
+  }
+
   val attendanceByUser = remember(uiState.attendances) {
     uiState.attendances.associateBy { it.userId }
   }
@@ -624,6 +810,40 @@ private fun AdminDailyAttendanceContent(
       }
     }
 
+    if (isAdmin) {
+      Row(
+        modifier = Modifier
+          .fillMaxWidth()
+          .padding(horizontal = 20.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Text(
+          text = "${uiState.attendances.size} catatan pada tanggal ini",
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        OutlinedButton(
+          onClick = { showBulkDeleteOptions = true },
+          enabled = uiState.actionState !is UiState.Loading,
+          colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+          shape = RoundedCornerShape(10.dp),
+          contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+          modifier = Modifier
+            .height(48.dp)
+            .testTag("admin_bulk_delete_attendance_button"),
+        ) {
+          Icon(
+            imageVector = Icons.Outlined.DeleteSweep,
+            contentDescription = null,
+            modifier = Modifier.size(18.dp),
+          )
+          Spacer(modifier = Modifier.width(6.dp))
+          Text("Hapus Riwayat")
+        }
+      }
+    }
+
     if (filteredProfiles.isEmpty()) {
       EmptyStateView(
         icon = Icons.Outlined.Group,
@@ -641,9 +861,15 @@ private fun AdminDailyAttendanceContent(
           AdminEmployeeAttendanceRow(
             profile = profile,
             attendance = record,
+            isAdmin = isAdmin,
             signedPhotoUrl = record?.let { uiState.signedPhotoUrls[it.id] },
             onRequestPhotoUrl = {
               if (record != null) onRequestPhotoUrl(record.id, record.photoUrl)
+            },
+            onDeleteClick = {
+              if (record != null) {
+                pendingSingleDelete = record to profile.fullName.ifBlank { "Pegawai" }
+              }
             },
           )
         }
@@ -657,8 +883,10 @@ private fun AdminDailyAttendanceContent(
 private fun AdminEmployeeAttendanceRow(
   profile: Profile,
   attendance: Attendance?,
+  isAdmin: Boolean,
   signedPhotoUrl: String?,
   onRequestPhotoUrl: () -> Unit,
+  onDeleteClick: () -> Unit,
 ) {
   var expanded by remember { mutableStateOf(false) }
 
@@ -698,7 +926,21 @@ private fun AdminEmployeeAttendanceRow(
           )
         }
         if (attendance != null) {
-          AttendanceStatusBadge(status = AttendanceStatus.fromDbValue(attendance.status))
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            AttendanceStatusBadge(status = AttendanceStatus.fromDbValue(attendance.status))
+            if (isAdmin) {
+              IconButton(
+                onClick = onDeleteClick,
+                modifier = Modifier.testTag("admin_delete_attendance_${attendance.id}"),
+              ) {
+                Icon(
+                  imageVector = Icons.Outlined.DeleteOutline,
+                  contentDescription = "Hapus riwayat kehadiran ${profile.fullName}",
+                  tint = MaterialTheme.colorScheme.error,
+                )
+              }
+            }
+          }
         } else {
           StatusPill(
             label = "Belum Absen",

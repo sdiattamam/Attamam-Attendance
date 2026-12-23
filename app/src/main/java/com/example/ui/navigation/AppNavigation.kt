@@ -16,6 +16,7 @@ import androidx.compose.material.icons.outlined.EventNote
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
@@ -153,6 +154,7 @@ fun AttamamAppRoot(
     if (adminState.actionState is com.example.util.UiState.Success) {
       authState.userId?.let { uid ->
         attendanceViewModel.loadDashboard(uid)
+        historyViewModel.loadHistory(uid)
         leaveViewModel.loadRequests(uid, isAdmin = isAdmin)
       }
     }
@@ -320,11 +322,14 @@ fun AttamamAppRoot(
               restoreState = true
             }
           },
-          onNavigateNotifications = {
-            navController.navigate(RouteNotifications)
+          onToggleReminders = { enabled ->
+            reminderViewModel.setRemindersEnabled(enabled)
           },
           onDismissNotificationBanner = {
             reminderViewModel.dismissHomeBanner()
+          },
+          onSetThemeMode = { mode ->
+            themeViewModel.setThemeMode(mode)
           },
         )
       }
@@ -446,7 +451,9 @@ fun AttamamAppRoot(
           },
           onExportSuccess = { msg -> adminViewModel.notifyActionSuccess(msg) },
           onExportError = { msg -> adminViewModel.notifyActionError(msg) },
+          onOpenNotificationSettings = { navController.navigate(RouteNotifications) },
           onOpenAppearanceSettings = { navController.navigate(RouteAppearance) },
+          onSetThemeMode = { mode -> themeViewModel.setThemeMode(mode) },
           onRefresh = { adminViewModel.loadAll() },
           onShiftDate = { delta -> adminViewModel.shiftDate(delta) },
           onUpdateRole = { targetId, newRole ->
@@ -485,16 +492,37 @@ fun AttamamAppRoot(
             }
           },
           onRequestPhotoUrl = { id, path -> adminViewModel.loadSignedPhotoUrl(id, path) },
+          onDeleteAttendance = { att, empName ->
+            adminViewModel.deleteAttendanceRecord(isAdmin = isAdmin, attendance = att, employeeName = empName)
+          },
+          onDeleteAttendancesForDate = {
+            adminViewModel.deleteAttendancesForSelectedDate(isAdmin = isAdmin)
+          },
+          onDeleteAttendancesForPeriod = {
+            adminViewModel.deleteAttendancesForCurrentPeriod(isAdmin = isAdmin)
+          },
+          onDeleteAllAttendances = {
+            adminViewModel.deleteAllAttendances(isAdmin = isAdmin)
+          },
           onCaptureCurrentGps = { helper -> adminViewModel.captureCurrentCoordinates(helper) },
           onClearActionState = { adminViewModel.clearActionState() },
         )
       }
 
       composable<RouteProfile> {
+        val schedule = attendanceState.workSchedule
+        val outTime = when (reminderConfig.clockOutTrigger) {
+          com.example.data.local.ClockOutReminderTrigger.WORK_END -> schedule.workEndTime
+          com.example.data.local.ClockOutReminderTrigger.CLOCK_OUT_OPEN -> schedule.clockOutOpenTime
+        }
         ProfileScreen(
           fallbackProfile = authState.profile,
           userEmail = authState.userEmail,
           uiState = profileState,
+          remindersEnabled = reminderConfig.remindersEnabled,
+          reminderScheduleSummary = "Masuk ${schedule.clockInOpenTime} • Pulang $outTime WIB",
+          onToggleReminders = { enabled -> reminderViewModel.setRemindersEnabled(enabled) },
+          onSetThemeMode = { mode -> themeViewModel.setThemeMode(mode) },
           onUpdateProfile = { name, nip, dept ->
             authState.userId?.let { uid ->
               profileViewModel.updateProfile(uid, name, nip, dept)
@@ -502,12 +530,6 @@ fun AttamamAppRoot(
           },
           onEnrollOrUpdateFace = {
             navController.navigate(RouteCamera(mode = CameraMode.ENROLL.routeArg))
-          },
-          onOpenNotificationSettings = {
-            navController.navigate(RouteNotifications)
-          },
-          onOpenAppearanceSettings = {
-            navController.navigate(RouteAppearance)
           },
           onSignOut = {
             reminderViewModel.clearAttendanceFlags()
@@ -525,34 +547,61 @@ fun AttamamAppRoot(
       }
 
       composable<RouteAppearance> {
-        AppearanceSettingsScreen(
-          appearance = appearance,
-          onThemeModeChange = { themeViewModel.setThemeMode(it) },
-          onColorPresetChange = { themeViewModel.setColorPreset(it) },
-          onFontPresetChange = { themeViewModel.setFontPreset(it) },
-          onFontScaleChange = { themeViewModel.setFontScale(it) },
-          onSaveIdentity = { displayName, schoolName, subtitle ->
-            themeViewModel.saveAppIdentity(displayName, schoolName, subtitle)
-          },
-          onResetDefaults = { themeViewModel.resetToDefaults() },
-          onBack = { navController.popBackStack() },
-        )
+        if (!isAdmin) {
+          AdminOnlyAccessFallback(onBack = { navController.popBackStack() })
+        } else {
+          AppearanceSettingsScreen(
+            appearance = appearance,
+            onThemeModeChange = { themeViewModel.setThemeMode(it) },
+            onColorPresetChange = { themeViewModel.setColorPreset(it) },
+            onFontPresetChange = { themeViewModel.setFontPreset(it) },
+            onFontScaleChange = { themeViewModel.setFontScale(it) },
+            onSaveIdentity = { displayName, schoolName, subtitle ->
+              themeViewModel.saveAppIdentity(displayName, schoolName, subtitle)
+            },
+            onResetDefaults = { themeViewModel.resetToDefaults() },
+            onBack = { navController.popBackStack() },
+          )
+        }
       }
 
       composable<RouteNotifications> {
-        NotificationSettingsScreen(
-          config = reminderConfig,
-          workSchedule = attendanceState.workSchedule,
-          onRemindersEnabledChange = { reminderViewModel.setRemindersEnabled(it) },
-          onClockInEnabledChange = { reminderViewModel.setClockInReminderEnabled(it) },
-          onClockOutEnabledChange = { reminderViewModel.setClockOutReminderEnabled(it) },
-          onClockOutTriggerChange = { reminderViewModel.setClockOutTrigger(it) },
-          onDayModeChange = { reminderViewModel.setDayMode(it) },
-          onSkipRecordedChange = { reminderViewModel.setSkipIfAlreadyRecorded(it) },
-          onSendTestNotification = { type -> reminderViewModel.sendTestNotification(type) },
-          onBack = { navController.popBackStack() },
-        )
+        if (!isAdmin) {
+          AdminOnlyAccessFallback(onBack = { navController.popBackStack() })
+        } else {
+          NotificationSettingsScreen(
+            config = reminderConfig,
+            workSchedule = attendanceState.workSchedule,
+            onRemindersEnabledChange = { reminderViewModel.setRemindersEnabled(it) },
+            onClockInEnabledChange = { reminderViewModel.setClockInReminderEnabled(it) },
+            onClockOutEnabledChange = { reminderViewModel.setClockOutReminderEnabled(it) },
+            onClockOutTriggerChange = { reminderViewModel.setClockOutTrigger(it) },
+            onDayModeChange = { reminderViewModel.setDayMode(it) },
+            onSkipRecordedChange = { reminderViewModel.setSkipIfAlreadyRecorded(it) },
+            onSendTestNotification = { type -> reminderViewModel.sendTestNotification(type) },
+            onBack = { navController.popBackStack() },
+          )
+        }
       }
+    }
+  }
+}
+
+@Composable
+private fun AdminOnlyAccessFallback(onBack: () -> Unit) {
+  androidx.activity.compose.BackHandler(onBack = onBack)
+  androidx.compose.foundation.layout.Column(
+    modifier = Modifier.fillMaxSize(),
+    horizontalAlignment = Alignment.CenterHorizontally,
+    verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
+  ) {
+    com.example.ui.components.EmptyStateView(
+      icon = Icons.Outlined.AdminPanelSettings,
+      title = "Akses Khusus Admin",
+      description = "Pengaturan ini hanya dapat diakses oleh akun Administrator sekolah.",
+    )
+    Button(onClick = onBack) {
+      Text("Kembali")
     }
   }
 }

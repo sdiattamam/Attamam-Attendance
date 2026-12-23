@@ -26,13 +26,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.EmojiEvents
 import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.TableChart
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -44,8 +47,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -89,6 +97,7 @@ import kotlinx.coroutines.withContext
 @Composable
 fun AdminRecapTabContent(
   uiState: AdminUiState,
+  isAdmin: Boolean,
   recapRows: List<EmployeeRecapRow>,
   onSelectPeriodType: (ReportPeriodType) -> Unit,
   onShiftPeriod: (Int) -> Unit,
@@ -96,12 +105,40 @@ fun AdminRecapTabContent(
   onBuildExcelBytes: (schoolName: String, primaryHexRgb: String) -> ByteArray,
   onExportSuccess: (String) -> Unit,
   onExportError: (String) -> Unit,
+  onDeletePeriodAttendances: () -> Unit,
 ) {
   val context = LocalContext.current
   val scope = rememberCoroutineScope()
   val appearance = LocalAppAppearance.current
   val primaryColor = MaterialTheme.colorScheme.primary
   val primaryHex = rememberColorHex(primaryColor)
+  var showDeletePeriodDialog by remember { mutableStateOf(false) }
+
+  if (showDeletePeriodDialog) {
+    AlertDialog(
+      onDismissRequest = { showDeletePeriodDialog = false },
+      title = { Text("Hapus Riwayat Periode Ini?") },
+      text = {
+        Text(
+          "Sebanyak ${uiState.reportAttendances.size} riwayat kehadiran untuk periode ${uiState.currentReportPeriodLabel} " +
+            "beserta foto buktinya akan dihapus permanen.\n\nDisarankan mengunduh Excel terlebih dahulu sebagai arsip."
+        )
+      },
+      confirmButton = {
+        Button(
+          onClick = {
+            showDeletePeriodDialog = false
+            onDeletePeriodAttendances()
+          },
+          colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+          modifier = Modifier.testTag("admin_confirm_delete_period_button"),
+        ) { Text("Ya, Hapus Periode") }
+      },
+      dismissButton = {
+        TextButton(onClick = { showDeletePeriodDialog = false }) { Text("Batal") }
+      },
+    )
+  }
 
   val createDocumentLauncher = rememberLauncherForActivityResult(
     contract = ActivityResultContracts.CreateDocument(
@@ -290,6 +327,47 @@ fun AdminRecapTabContent(
     } else {
       item {
         RecapHorizontalTableCard(rows = recapRows)
+      }
+    }
+
+    if (isAdmin) {
+      item {
+        Card(
+          colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.35f)),
+          shape = RoundedCornerShape(16.dp),
+          modifier = Modifier.fillMaxWidth(),
+        ) {
+          Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+          ) {
+            Text(
+              text = "Hapus Riwayat Periode (${uiState.reportPeriodType.label})",
+              style = MaterialTheme.typography.titleSmall,
+              fontWeight = FontWeight.SemiBold,
+              color = MaterialTheme.colorScheme.error,
+            )
+            Text(
+              text = "Hapus seluruh catatan kehadiran pada ${uiState.currentReportPeriodLabel} (${uiState.reportAttendances.size} catatan). Khusus Admin.",
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            OutlinedButton(
+              onClick = { showDeletePeriodDialog = true },
+              enabled = !uiState.isLoadingReport && uiState.reportAttendances.isNotEmpty(),
+              colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+              shape = RoundedCornerShape(12.dp),
+              modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp)
+                .testTag("admin_delete_period_button"),
+            ) {
+              Icon(Icons.Outlined.DeleteSweep, contentDescription = null, modifier = Modifier.size(18.dp))
+              Spacer(modifier = Modifier.width(6.dp))
+              Text("Hapus Riwayat Periode Ini")
+            }
+          }
+        }
       }
     }
 

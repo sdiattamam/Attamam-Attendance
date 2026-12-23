@@ -11,7 +11,9 @@ import com.example.data.model.RoleUpdateRequest
 import com.example.data.remote.SupabaseProvider
 import com.example.util.DateTimeHelper
 import io.github.jan.supabase.postgrest.postgrest
+import io.github.jan.supabase.postgrest.query.Columns
 import io.github.jan.supabase.postgrest.query.Order
+import io.github.jan.supabase.storage.storage
 
 class AdminRepository {
 
@@ -223,6 +225,95 @@ class AdminRepository {
       .decodeList<LeaveRequest>()
   }
 
+  suspend fun deleteAttendance(attendanceId: String, photoUrl: String? = null) {
+    val client = SupabaseProvider.requireClient()
+    client.postgrest
+      .from(SupabaseProvider.TABLE_ATTENDANCES)
+      .delete {
+        filter {
+          eq("id", attendanceId)
+        }
+      }
+    deleteStoredAttendancePhotos(listOfNotNull(photoUrl))
+  }
+
+  suspend fun deleteAttendancesByDate(isoDate: String): Int {
+    return deleteAttendancesByDateRange(isoDate, isoDate)
+  }
+
+  suspend fun deleteAttendancesByDateRange(startDate: String, endDate: String): Int {
+    val client = SupabaseProvider.requireClient()
+    val targets = client.postgrest
+      .from(SupabaseProvider.TABLE_ATTENDANCES)
+      .select(columns = Columns.list("id", "photo_url")) {
+        filter {
+          gte("date", startDate)
+          lte("date", endDate)
+        }
+      }
+      .decodeList<AttendancePhotoRef>()
+
+    if (targets.isEmpty()) return 0
+
+    client.postgrest
+      .from(SupabaseProvider.TABLE_ATTENDANCES)
+      .delete {
+        filter {
+          gte("date", startDate)
+          lte("date", endDate)
+        }
+      }
+
+    deleteStoredAttendancePhotos(targets.mapNotNull { it.photoUrl })
+    return targets.size
+  }
+
+  suspend fun deleteAllAttendances(): Int {
+    val client = SupabaseProvider.requireClient()
+    val targets = client.postgrest
+      .from(SupabaseProvider.TABLE_ATTENDANCES)
+      .select(columns = Columns.list("id", "photo_url"))
+      .decodeList<AttendancePhotoRef>()
+
+    if (targets.isEmpty()) return 0
+
+    // PostgREST mewajibkan filter pada operasi DELETE; kondisi UUID != nil UUID mencocokkan semua baris valid
+    client.postgrest
+      .from(SupabaseProvider.TABLE_ATTENDANCES)
+      .delete {
+        filter {
+          neq("id", "00000000-0000-0000-0000-000000000000")
+        }
+      }
+
+    deleteStoredAttendancePhotos(targets.mapNotNull { it.photoUrl })
+    return targets.size
+  }
+
+  private suspend fun deleteStoredAttendancePhotos(rawPaths: List<String>) {
+    val cleaned = rawPaths
+      .mapNotNull { raw ->
+        val trimmed = raw.trim()
+        when {
+          trimmed.isBlank() -> null
+          trimmed.contains("/${SupabaseProvider.BUCKET_ATTENDANCE_PHOTOS}/") ->
+            trimmed.substringAfter("/${SupabaseProvider.BUCKET_ATTENDANCE_PHOTOS}/")
+              .substringBefore("?")
+              .takeIf { it.isNotBlank() }
+          trimmed.startsWith("http://") || trimmed.startsWith("https://") -> null
+          else -> trimmed
+        }
+      }
+      .distinct()
+
+    if (cleaned.isEmpty()) return
+    val bucket = SupabaseProvider.requireClient().storage.from(SupabaseProvider.BUCKET_ATTENDANCE_PHOTOS)
+    // Hapus bertahap per 50 file agar tetap ringan
+    cleaned.chunked(50).forEach { chunk ->
+      runCatching { bucket.delete(chunk) }
+    }
+  }
+
   suspend fun getWorkSchedule(): com.example.data.model.WorkSchedule? {
     val client = SupabaseProvider.requireClient()
     return client.postgrest
@@ -302,3 +393,9 @@ class AdminRepository {
     }
   }
 }
+
+@kotlinx.serialization.Serializable
+private data class AttendancePhotoRef(
+  val id: String,
+  @kotlinx.serialization.SerialName("photo_url") val photoUrl: String? = null,
+)

@@ -26,7 +26,6 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Email
 import androidx.compose.material.icons.outlined.Face
 import androidx.compose.material.icons.outlined.NotificationsActive
-import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.WarningAmber
@@ -42,6 +41,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -71,18 +71,33 @@ import com.example.util.UiState
 import com.example.util.dataOrNull
 import com.example.viewmodel.ProfileUiState
 
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
+import com.example.data.local.AppThemeMode
+import com.example.ui.components.ThemeModeToggleButton
+import com.example.notifications.AttendanceReminderScheduler
+
 @Composable
 fun ProfileScreen(
   fallbackProfile: Profile?,
   userEmail: String?,
   uiState: ProfileUiState,
+  remindersEnabled: Boolean,
+  reminderScheduleSummary: String,
+  onToggleReminders: (Boolean) -> Unit,
+  onSetThemeMode: (AppThemeMode) -> Unit,
   onUpdateProfile: (fullName: String, nip: String?, department: String) -> Unit,
   onEnrollOrUpdateFace: () -> Unit,
-  onOpenNotificationSettings: () -> Unit,
-  onOpenAppearanceSettings: () -> Unit,
   onSignOut: () -> Unit,
   onClearMessage: () -> Unit,
 ) {
+  val context = LocalContext.current
+  val notificationPermissionLauncher = rememberLauncherForActivityResult(
+    contract = ActivityResultContracts.RequestPermission(),
+  ) { }
   val profile = uiState.profileState.dataOrNull() ?: fallbackProfile
   var showEditDialog by remember { mutableStateOf(false) }
   var showLogoutConfirm by remember { mutableStateOf(false) }
@@ -171,11 +186,21 @@ fun ProfileScreen(
         .padding(horizontal = 20.dp, vertical = 14.dp),
       verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-      Text(
-        text = "Profil Saya",
-        style = MaterialTheme.typography.headlineMedium,
-        color = MaterialTheme.colorScheme.onBackground,
-      )
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Text(
+          text = "Profil Saya",
+          style = MaterialTheme.typography.headlineMedium,
+          color = MaterialTheme.colorScheme.onBackground,
+        )
+        ThemeModeToggleButton(
+          onSetThemeMode = onSetThemeMode,
+          testTag = "profile_theme_toggle_button",
+        )
+      }
 
       when (val state = uiState.updateState) {
         is UiState.Error -> InlineStatusBanner(message = state.message, tone = BannerTone.ERROR)
@@ -354,30 +379,62 @@ fun ProfileScreen(
         }
       }
 
-      OutlinedButton(
-        onClick = onOpenNotificationSettings,
-        shape = RoundedCornerShape(14.dp),
-        modifier = Modifier
-          .fillMaxWidth()
-          .height(50.dp)
-          .testTag("profile_notifications_button"),
+      Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+        shape = RoundedCornerShape(18.dp),
+        modifier = Modifier.fillMaxWidth(),
       ) {
-        Icon(Icons.Outlined.NotificationsActive, contentDescription = null, modifier = Modifier.size(18.dp))
-        Spacer(modifier = Modifier.width(8.dp))
-        Text("Pengingat Notifikasi Absen", fontWeight = FontWeight.SemiBold)
-      }
-
-      OutlinedButton(
-        onClick = onOpenAppearanceSettings,
-        shape = RoundedCornerShape(14.dp),
-        modifier = Modifier
-          .fillMaxWidth()
-          .height(50.dp)
-          .testTag("profile_appearance_button"),
-      ) {
-        Icon(Icons.Outlined.Palette, contentDescription = null, modifier = Modifier.size(18.dp))
-        Spacer(modifier = Modifier.width(8.dp))
-        Text("Tema, Warna & Font Aplikasi", fontWeight = FontWeight.SemiBold)
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.weight(1f),
+          ) {
+            Icon(
+              imageVector = Icons.Outlined.NotificationsActive,
+              contentDescription = null,
+              tint = MaterialTheme.colorScheme.primary,
+              modifier = Modifier.size(22.dp),
+            )
+            Spacer(modifier = Modifier.width(12.dp))
+            Column {
+              Text(
+                text = "Notifikasi Pengingat Absen",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+              )
+              Text(
+                text = if (remindersEnabled) {
+                  "Aktif • $reminderScheduleSummary"
+                } else {
+                  "Nonaktif"
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
+          }
+          Spacer(modifier = Modifier.width(12.dp))
+          Switch(
+            checked = remindersEnabled,
+            onCheckedChange = { enabled ->
+              onToggleReminders(enabled)
+              if (enabled &&
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                !AttendanceReminderScheduler.hasNotificationPermission(context)
+              ) {
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+              }
+            },
+            modifier = Modifier.testTag("profile_reminders_toggle_switch"),
+          )
+        }
       }
 
       OutlinedButton(

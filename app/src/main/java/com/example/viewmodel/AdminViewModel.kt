@@ -394,6 +394,147 @@ class AdminViewModel(
     }
   }
 
+  fun deleteAttendanceRecord(
+    isAdmin: Boolean,
+    attendance: Attendance,
+    employeeName: String,
+  ) {
+    if (!isAdmin) {
+      _uiState.value = _uiState.value.copy(
+        actionState = UiState.Error("Hanya admin yang berhak menghapus riwayat kehadiran.")
+      )
+      return
+    }
+    viewModelScope.launch {
+      _uiState.value = _uiState.value.copy(actionState = UiState.Loading)
+      try {
+        adminRepository.deleteAttendance(attendance.id, attendance.photoUrl)
+        val labelDate = DateTimeHelper.formatShortDate(attendance.date)
+        _uiState.value = _uiState.value.copy(
+          signedPhotoUrls = _uiState.value.signedPhotoUrls - attendance.id,
+          actionState = UiState.Success("Riwayat kehadiran $employeeName ($labelDate) berhasil dihapus."),
+        )
+        loadAll()
+      } catch (ce: CancellationException) {
+        throw ce
+      } catch (e: Exception) {
+        _uiState.value = _uiState.value.copy(
+          actionState = UiState.Error(
+            e.toUserMessage("Gagal menghapus riwayat kehadiran. Pastikan akun Anda berperan admin."),
+            e,
+          )
+        )
+      }
+    }
+  }
+
+  fun deleteAttendancesForSelectedDate(isAdmin: Boolean) {
+    if (!isAdmin) {
+      _uiState.value = _uiState.value.copy(
+        actionState = UiState.Error("Hanya admin yang berhak menghapus riwayat kehadiran.")
+      )
+      return
+    }
+    val targetDate = _uiState.value.selectedDate
+    viewModelScope.launch {
+      _uiState.value = _uiState.value.copy(actionState = UiState.Loading)
+      try {
+        val count = adminRepository.deleteAttendancesByDate(targetDate)
+        val displayDate = DateTimeHelper.formatDisplayDate(targetDate)
+        val msg = if (count > 0) {
+          "Berhasil menghapus $count riwayat kehadiran pada $displayDate."
+        } else {
+          "Tidak ada riwayat kehadiran untuk dihapus pada $displayDate."
+        }
+        _uiState.value = _uiState.value.copy(
+          signedPhotoUrls = emptyMap(),
+          actionState = UiState.Success(msg),
+        )
+        loadAll()
+      } catch (ce: CancellationException) {
+        throw ce
+      } catch (e: Exception) {
+        _uiState.value = _uiState.value.copy(
+          actionState = UiState.Error(
+            e.toUserMessage("Gagal menghapus riwayat tanggal tersebut. Pastikan akun Anda berperan admin."),
+            e,
+          )
+        )
+      }
+    }
+  }
+
+  fun deleteAttendancesForCurrentPeriod(isAdmin: Boolean) {
+    if (!isAdmin) {
+      _uiState.value = _uiState.value.copy(
+        actionState = UiState.Error("Hanya admin yang berhak menghapus riwayat kehadiran.")
+      )
+      return
+    }
+    val state = _uiState.value
+    val (startDate, endDate) = state.currentReportRange
+    val periodLabel = state.currentReportPeriodLabel
+    viewModelScope.launch {
+      _uiState.value = _uiState.value.copy(actionState = UiState.Loading)
+      try {
+        val count = adminRepository.deleteAttendancesByDateRange(startDate, endDate)
+        val msg = if (count > 0) {
+          "Berhasil menghapus $count riwayat kehadiran untuk periode $periodLabel."
+        } else {
+          "Tidak ada riwayat kehadiran pada periode $periodLabel."
+        }
+        _uiState.value = _uiState.value.copy(
+          signedPhotoUrls = emptyMap(),
+          actionState = UiState.Success(msg),
+        )
+        loadAll()
+      } catch (ce: CancellationException) {
+        throw ce
+      } catch (e: Exception) {
+        _uiState.value = _uiState.value.copy(
+          actionState = UiState.Error(
+            e.toUserMessage("Gagal menghapus riwayat periode. Pastikan akun Anda berperan admin."),
+            e,
+          )
+        )
+      }
+    }
+  }
+
+  fun deleteAllAttendances(isAdmin: Boolean) {
+    if (!isAdmin) {
+      _uiState.value = _uiState.value.copy(
+        actionState = UiState.Error("Hanya admin yang berhak menghapus seluruh riwayat kehadiran.")
+      )
+      return
+    }
+    viewModelScope.launch {
+      _uiState.value = _uiState.value.copy(actionState = UiState.Loading)
+      try {
+        val count = adminRepository.deleteAllAttendances()
+        val msg = if (count > 0) {
+          "Seluruh riwayat kehadiran ($count catatan) berhasil dihapus."
+        } else {
+          "Riwayat kehadiran sudah kosong."
+        }
+        _uiState.value = _uiState.value.copy(
+          signedPhotoUrls = emptyMap(),
+          actionState = UiState.Success(msg),
+        )
+        loadAll()
+      } catch (ce: CancellationException) {
+        throw ce
+      } catch (e: Exception) {
+        _uiState.value = _uiState.value.copy(
+          actionState = UiState.Error(
+            e.toUserMessage("Gagal menghapus seluruh riwayat kehadiran. Pastikan akun Anda berperan admin."),
+            e,
+          )
+        )
+      }
+    }
+  }
+
   fun saveOfficeLocation(
     existingId: String?,
     name: String,

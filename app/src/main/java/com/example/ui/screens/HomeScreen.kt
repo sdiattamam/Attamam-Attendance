@@ -71,6 +71,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.R
+import com.example.data.local.AppThemeMode
 import com.example.data.local.AttendanceReminderConfig
 import com.example.data.local.ClockOutReminderTrigger
 import com.example.data.model.AttendanceStatus
@@ -83,6 +84,7 @@ import com.example.ui.components.EmeraldGeometricBanner
 import com.example.ui.components.InlineStatusBanner
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.SummaryStatCard
+import com.example.ui.components.ThemeModeToggleButton
 import com.example.ui.theme.LocalAppAppearance
 import com.example.ui.theme.StatusInfo
 import com.example.ui.theme.StatusInfoContainer
@@ -106,8 +108,9 @@ fun HomeScreen(
   onEnrollFaceClick: () -> Unit,
   onNavigateHistory: () -> Unit,
   onNavigateLeave: () -> Unit,
-  onNavigateNotifications: () -> Unit = {},
+  onToggleReminders: (Boolean) -> Unit = {},
   onDismissNotificationBanner: () -> Unit = {},
+  onSetThemeMode: (AppThemeMode) -> Unit = {},
 ) {
   val context = LocalContext.current
   val lifecycleOwner = LocalLifecycleOwner.current
@@ -199,21 +202,27 @@ fun HomeScreen(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
         }
-        IconButton(
-          onClick = onRefresh,
-          modifier = Modifier.testTag("home_refresh_button"),
-        ) {
-          if (uiState.isLoadingDashboard) {
-            CircularProgressIndicator(
-              strokeWidth = 2.dp,
-              modifier = Modifier.size(20.dp),
-            )
-          } else {
-            Icon(
-              imageVector = Icons.Outlined.Refresh,
-              contentDescription = "Muat ulang ringkasan",
-              tint = MaterialTheme.colorScheme.onBackground,
-            )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+          ThemeModeToggleButton(
+            onSetThemeMode = onSetThemeMode,
+            testTag = "home_theme_toggle_button",
+          )
+          IconButton(
+            onClick = onRefresh,
+            modifier = Modifier.testTag("home_refresh_button"),
+          ) {
+            if (uiState.isLoadingDashboard) {
+              CircularProgressIndicator(
+                strokeWidth = 2.dp,
+                modifier = Modifier.size(20.dp),
+              )
+            } else {
+              Icon(
+                imageVector = Icons.Outlined.Refresh,
+                contentDescription = "Muat ulang ringkasan",
+                tint = MaterialTheme.colorScheme.onBackground,
+              )
+            }
           }
         }
       }
@@ -553,17 +562,65 @@ fun HomeScreen(
           onClick = onNavigateLeave,
           tag = "home_quick_leave_tile",
         )
-        QuickActionTile(
-          icon = Icons.Outlined.NotificationsActive,
-          title = "Pengingat Notifikasi",
-          subtitle = if (reminderConfig.remindersEnabled) {
-            "Aktif • Masuk ${schedule.clockInOpenTime} • Pulang $clockOutReminderTime WIB"
-          } else {
-            "Nonaktif • Ketuk untuk mengatur pengingat absen"
-          },
-          onClick = onNavigateNotifications,
-          tag = "home_quick_notifications_tile",
-        )
+        Card(
+          colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+          elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+          shape = RoundedCornerShape(16.dp),
+          modifier = Modifier.fillMaxWidth(),
+        ) {
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Box(
+              modifier = Modifier
+                .size(42.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(MaterialTheme.colorScheme.primaryContainer),
+              contentAlignment = Alignment.Center,
+            ) {
+              Icon(
+                imageVector = Icons.Outlined.NotificationsActive,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(22.dp),
+              )
+            }
+            Spacer(modifier = Modifier.width(14.dp))
+            Column(modifier = Modifier.weight(1f)) {
+              Text(
+                text = "Notifikasi Pengingat",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+              )
+              Text(
+                text = if (reminderConfig.remindersEnabled) {
+                  "Aktif • Masuk ${schedule.clockInOpenTime} • Pulang $clockOutReminderTime WIB"
+                } else {
+                  "Nonaktif"
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            androidx.compose.material3.Switch(
+              checked = reminderConfig.remindersEnabled,
+              onCheckedChange = { enabled ->
+                onToggleReminders(enabled)
+                if (enabled &&
+                  Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                  !AttendanceReminderScheduler.hasNotificationPermission(context)
+                ) {
+                  notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
+              },
+              modifier = Modifier.testTag("home_reminders_toggle_switch"),
+            )
+          }
+        }
       }
 
       Spacer(modifier = Modifier.height(8.dp))
