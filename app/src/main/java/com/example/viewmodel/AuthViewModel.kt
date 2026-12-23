@@ -37,6 +37,9 @@ class AuthViewModel(
   )
   val uiState: StateFlow<AuthUiState> = _uiState.asStateFlow()
 
+  private var isSigningOut = false
+  private var signOutInProgress = false
+
   init {
     observeSession()
   }
@@ -54,6 +57,7 @@ class AuthViewModel(
       authRepository.observeSessionStatus().collect { status ->
         when (status) {
           is SessionStatus.Authenticated -> {
+            if (isSigningOut) return@collect
             val uid = authRepository.currentUserId()
             val email = authRepository.currentUserEmail()
             _uiState.value = _uiState.value.copy(
@@ -67,6 +71,7 @@ class AuthViewModel(
             }
           }
           is SessionStatus.NotAuthenticated -> {
+            isSigningOut = false
             _uiState.value = _uiState.value.copy(
               isInitializing = false,
               isAuthenticated = false,
@@ -76,9 +81,11 @@ class AuthViewModel(
             )
           }
           is SessionStatus.Initializing -> {
+            if (isSigningOut) return@collect
             _uiState.value = _uiState.value.copy(isInitializing = true)
           }
           is SessionStatus.RefreshFailure -> {
+            if (isSigningOut) return@collect
             _uiState.value = _uiState.value.copy(
               isInitializing = false,
               authActionState = UiState.Error("Sesi berakhir. Silakan masuk kembali."),
@@ -92,10 +99,12 @@ class AuthViewModel(
   private suspend fun loadProfileInternal(userId: String) {
     try {
       val profile = profileRepository.getProfile(userId)
+      if (isSigningOut || _uiState.value.userId != userId) return
       _uiState.value = _uiState.value.copy(profile = profile)
     } catch (ce: CancellationException) {
       throw ce
     } catch (e: Exception) {
+      if (isSigningOut || _uiState.value.userId != userId) return
       _uiState.value = _uiState.value.copy(
         authActionState = UiState.Error(e.toUserMessage("Gagal memuat profil pengguna."), e)
       )
@@ -103,6 +112,7 @@ class AuthViewModel(
   }
 
   fun refreshProfile() {
+    if (isSigningOut) return
     val uid = _uiState.value.userId ?: return
     viewModelScope.launch {
       loadProfileInternal(uid)
@@ -110,6 +120,7 @@ class AuthViewModel(
   }
 
   fun signIn(email: String, password: String) {
+    isSigningOut = false
     viewModelScope.launch {
       _uiState.value = _uiState.value.copy(authActionState = UiState.Loading)
       try {
@@ -134,6 +145,7 @@ class AuthViewModel(
     nip: String,
     department: String,
   ) {
+    isSigningOut = false
     viewModelScope.launch {
       _uiState.value = _uiState.value.copy(authActionState = UiState.Loading)
       try {
@@ -162,23 +174,26 @@ class AuthViewModel(
   }
 
   fun signOut() {
+    isSigningOut = true
+    _uiState.value = _uiState.value.copy(
+      isInitializing = false,
+      isAuthenticated = false,
+      userId = null,
+      userEmail = null,
+      profile = null,
+      authActionState = UiState.Idle,
+    )
+    if (signOutInProgress) return
+    signOutInProgress = true
     viewModelScope.launch {
-      _uiState.value = _uiState.value.copy(authActionState = UiState.Loading)
       try {
         authRepository.signOut()
-        _uiState.value = _uiState.value.copy(
-          isAuthenticated = false,
-          userId = null,
-          userEmail = null,
-          profile = null,
-          authActionState = UiState.Idle,
-        )
       } catch (ce: CancellationException) {
         throw ce
-      } catch (e: Exception) {
-        _uiState.value = _uiState.value.copy(
-          authActionState = UiState.Error(e.toUserMessage("Gagal keluar dari akun."), e)
-        )
+      } catch (_: Exception) {
+        // Sesi UI sudah langsung dibersihkan; abaikan error jaringan saat logout
+      } finally {
+        signOutInProgress = false
       }
     }
   }

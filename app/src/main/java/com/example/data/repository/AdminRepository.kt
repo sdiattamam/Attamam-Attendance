@@ -150,4 +150,155 @@ class AdminRepository {
       }
       .decodeSingle<LeaveRequest>()
   }
+
+  suspend fun updateEmployeeProfile(
+    targetUserId: String,
+    fullName: String,
+    nip: String?,
+    department: String,
+    role: String,
+  ): Profile {
+    val cleanName = fullName.trim()
+    val cleanDept = department.trim().ifBlank { "Guru" }
+    val cleanNip = nip?.trim()?.takeIf { it.isNotBlank() }
+    require(cleanName.length >= 3) { "Nama lengkap minimal 3 karakter." }
+    require(role == "admin" || role == "employee") {
+      "Peran harus berupa 'admin' atau 'employee'."
+    }
+    val client = SupabaseProvider.requireClient()
+    return client.postgrest
+      .from(SupabaseProvider.TABLE_PROFILES)
+      .update(
+        com.example.data.model.AdminProfileUpdateRequest(
+          nip = cleanNip,
+          fullName = cleanName,
+          department = cleanDept,
+          role = role,
+        )
+      ) {
+        select()
+        filter {
+          eq("id", targetUserId)
+        }
+      }
+      .decodeSingle<Profile>()
+  }
+
+  suspend fun deleteEmployeeProfile(targetUserId: String) {
+    val client = SupabaseProvider.requireClient()
+    client.postgrest
+      .from(SupabaseProvider.TABLE_PROFILES)
+      .delete {
+        filter {
+          eq("id", targetUserId)
+        }
+      }
+  }
+
+  suspend fun getAttendancesByDateRange(startDate: String, endDate: String): List<Attendance> {
+    val client = SupabaseProvider.requireClient()
+    return client.postgrest
+      .from(SupabaseProvider.TABLE_ATTENDANCES)
+      .select {
+        filter {
+          gte("date", startDate)
+          lte("date", endDate)
+        }
+        order(column = "date", order = Order.ASCENDING)
+      }
+      .decodeList<Attendance>()
+  }
+
+  suspend fun getLeaveRequestsByDateRange(startDate: String, endDate: String): List<LeaveRequest> {
+    val client = SupabaseProvider.requireClient()
+    return client.postgrest
+      .from(SupabaseProvider.TABLE_LEAVE_REQUESTS)
+      .select {
+        filter {
+          lte("start_date", endDate)
+          gte("end_date", startDate)
+        }
+        order(column = "start_date", order = Order.ASCENDING)
+      }
+      .decodeList<LeaveRequest>()
+  }
+
+  suspend fun getWorkSchedule(): com.example.data.model.WorkSchedule? {
+    val client = SupabaseProvider.requireClient()
+    return client.postgrest
+      .from(SupabaseProvider.TABLE_WORK_SCHEDULES)
+      .select {
+        limit(1)
+      }
+      .decodeSingleOrNull<com.example.data.model.WorkSchedule>()
+  }
+
+  suspend fun saveWorkSchedule(
+    existingId: String?,
+    clockInOpen: String,
+    clockInClose: String,
+    workStart: String,
+    lateToleranceMinutes: Int,
+    workEnd: String,
+    clockOutOpen: String,
+    clockOutClose: String,
+  ): com.example.data.model.WorkSchedule {
+    val inOpenMin = DateTimeHelper.parseHhMmToMinutes(clockInOpen)
+      ?: throw IllegalArgumentException("Format jam buka absen masuk tidak valid.")
+    val inCloseMin = DateTimeHelper.parseHhMmToMinutes(clockInClose)
+      ?: throw IllegalArgumentException("Format jam tutup absen masuk tidak valid.")
+    val startMin = DateTimeHelper.parseHhMmToMinutes(workStart)
+      ?: throw IllegalArgumentException("Format jam kehadiran tidak valid.")
+    val endMin = DateTimeHelper.parseHhMmToMinutes(workEnd)
+      ?: throw IllegalArgumentException("Format jam pulang tidak valid.")
+    val outOpenMin = DateTimeHelper.parseHhMmToMinutes(clockOutOpen)
+      ?: throw IllegalArgumentException("Format jam buka absen pulang tidak valid.")
+    val outCloseMin = DateTimeHelper.parseHhMmToMinutes(clockOutClose)
+      ?: throw IllegalArgumentException("Format jam tutup absen pulang tidak valid.")
+
+    require(inOpenMin < inCloseMin) {
+      "Jam buka absen masuk harus lebih awal dari jam tutupnya."
+    }
+    require(startMin in inOpenMin..inCloseMin) {
+      "Jam kehadiran harus berada di dalam rentang absen masuk dibuka."
+    }
+    require(lateToleranceMinutes in 0..180) {
+      "Toleransi keterlambatan harus antara 0 hingga 180 menit."
+    }
+    require(outOpenMin < outCloseMin) {
+      "Jam buka absen pulang harus lebih awal dari jam tutupnya."
+    }
+    require(endMin in outOpenMin..outCloseMin) {
+      "Jam pulang harus berada di dalam rentang absen pulang dibuka."
+    }
+
+    val payload = com.example.data.model.WorkScheduleUpsertRequest(
+      label = "Jadwal Utama",
+      clockInOpenTime = DateTimeHelper.formatMinutesHhMm(inOpenMin),
+      clockInCloseTime = DateTimeHelper.formatMinutesHhMm(inCloseMin),
+      workStartTime = DateTimeHelper.formatMinutesHhMm(startMin),
+      lateToleranceMinutes = lateToleranceMinutes,
+      workEndTime = DateTimeHelper.formatMinutesHhMm(endMin),
+      clockOutOpenTime = DateTimeHelper.formatMinutesHhMm(outOpenMin),
+      clockOutCloseTime = DateTimeHelper.formatMinutesHhMm(outCloseMin),
+    )
+
+    val client = SupabaseProvider.requireClient()
+    return if (existingId.isNullOrBlank()) {
+      client.postgrest
+        .from(SupabaseProvider.TABLE_WORK_SCHEDULES)
+        .insert(payload) { select() }
+        .decodeSingle<com.example.data.model.WorkSchedule>()
+    } else {
+      client.postgrest
+        .from(SupabaseProvider.TABLE_WORK_SCHEDULES)
+        .update(payload) {
+          select()
+          filter {
+            eq("id", existingId)
+          }
+        }
+        .decodeSingle<com.example.data.model.WorkSchedule>()
+    }
+  }
 }

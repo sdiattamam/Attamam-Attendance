@@ -173,13 +173,17 @@ CREATE TRIGGER on_auth_user_created
     FOR EACH ROW EXECUTE FUNCTION public.handle_new_user();
 
 -- 4.4 Cegah karyawan mengubah role miliknya sendiri menjadi admin
+-- (Tetap mengizinkan SQL Editor / service_role untuk setup admin pertama)
 CREATE OR REPLACE FUNCTION public.prevent_role_self_escalation()
 RETURNS TRIGGER
 LANGUAGE plpgsql
-SECURITY DEFINER
 SET search_path = ''
 AS $$
 BEGIN
+    IF current_user IN ('postgres', 'supabase_admin', 'service_role') THEN
+        RETURN NEW;
+    END IF;
+
     IF NEW.role IS DISTINCT FROM OLD.role AND NOT public.is_admin() THEN
         RAISE EXCEPTION 'Hanya admin yang dapat mengubah peran (role) pengguna.';
     END IF;
@@ -196,10 +200,13 @@ CREATE TRIGGER trg_prevent_role_self_escalation
 CREATE OR REPLACE FUNCTION public.protect_leave_approval()
 RETURNS TRIGGER
 LANGUAGE plpgsql
-SECURITY DEFINER
 SET search_path = ''
 AS $$
 BEGIN
+    IF current_user IN ('postgres', 'supabase_admin', 'service_role') THEN
+        RETURN NEW;
+    END IF;
+
     IF NOT public.is_admin() THEN
         IF NEW.status IS DISTINCT FROM OLD.status THEN
             RAISE EXCEPTION 'Hanya admin yang dapat mengubah status persetujuan izin.';
@@ -427,3 +434,67 @@ WHERE NOT EXISTS (SELECT 1 FROM public.office_locations WHERE name = 'SD Islam A
 -- UPDATE public.profiles
 -- SET role = 'admin'
 -- WHERE id = (SELECT id FROM auth.users WHERE email = 'admin@sdiattamam.sch.id');
+
+-- ============================================================================
+-- 8. TABEL JADWAL & ATURAN JAM KERJA (ABSEN MASUK, TOLERANSI & PULANG)
+-- ============================================================================
+
+CREATE TABLE IF NOT EXISTS public.work_schedules (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    label TEXT NOT NULL DEFAULT 'Jadwal Utama',
+    clock_in_open_time TEXT NOT NULL DEFAULT '06:00',
+    clock_in_close_time TEXT NOT NULL DEFAULT '09:00',
+    work_start_time TEXT NOT NULL DEFAULT '07:00',
+    late_tolerance_minutes INT NOT NULL DEFAULT 15 CHECK (late_tolerance_minutes BETWEEN 0 AND 180),
+    work_end_time TEXT NOT NULL DEFAULT '14:00',
+    clock_out_open_time TEXT NOT NULL DEFAULT '13:00',
+    clock_out_close_time TEXT NOT NULL DEFAULT '18:00',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+DROP TRIGGER IF EXISTS trg_work_schedules_updated_at ON public.work_schedules;
+CREATE TRIGGER trg_work_schedules_updated_at
+    BEFORE UPDATE ON public.work_schedules
+    FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+
+ALTER TABLE public.work_schedules ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "work_schedules_select_authenticated" ON public.work_schedules;
+CREATE POLICY "work_schedules_select_authenticated"
+    ON public.work_schedules FOR SELECT
+    TO authenticated
+    USING (TRUE);
+
+DROP POLICY IF EXISTS "work_schedules_insert_admin" ON public.work_schedules;
+CREATE POLICY "work_schedules_insert_admin"
+    ON public.work_schedules FOR INSERT
+    TO authenticated
+    WITH CHECK (public.is_admin());
+
+DROP POLICY IF EXISTS "work_schedules_update_admin" ON public.work_schedules;
+CREATE POLICY "work_schedules_update_admin"
+    ON public.work_schedules FOR UPDATE
+    TO authenticated
+    USING (public.is_admin())
+    WITH CHECK (public.is_admin());
+
+DROP POLICY IF EXISTS "work_schedules_delete_admin" ON public.work_schedules;
+CREATE POLICY "work_schedules_delete_admin"
+    ON public.work_schedules FOR DELETE
+    TO authenticated
+    USING (public.is_admin());
+
+INSERT INTO public.work_schedules (
+    label,
+    clock_in_open_time,
+    clock_in_close_time,
+    work_start_time,
+    late_tolerance_minutes,
+    work_end_time,
+    clock_out_open_time,
+    clock_out_close_time
+)
+SELECT 'Jadwal Utama', '06:00', '09:00', '07:00', 15, '14:00', '13:00', '18:00'
+WHERE NOT EXISTS (SELECT 1 FROM public.work_schedules);
+

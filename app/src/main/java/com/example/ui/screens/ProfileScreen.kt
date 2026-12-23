@@ -25,6 +25,7 @@ import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Email
 import androidx.compose.material.icons.outlined.Face
+import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.WarningAmber
@@ -76,6 +77,7 @@ fun ProfileScreen(
   uiState: ProfileUiState,
   onUpdateProfile: (fullName: String, nip: String?, department: String) -> Unit,
   onEnrollOrUpdateFace: () -> Unit,
+  onOpenAppearanceSettings: () -> Unit,
   onSignOut: () -> Unit,
   onClearMessage: () -> Unit,
 ) {
@@ -348,6 +350,19 @@ fun ProfileScreen(
             )
           }
         }
+      }
+
+      OutlinedButton(
+        onClick = onOpenAppearanceSettings,
+        shape = RoundedCornerShape(14.dp),
+        modifier = Modifier
+          .fillMaxWidth()
+          .height(50.dp)
+          .testTag("profile_appearance_button"),
+      ) {
+        Icon(Icons.Outlined.Palette, contentDescription = null, modifier = Modifier.size(18.dp))
+        Spacer(modifier = Modifier.width(8.dp))
+        Text("Tema, Warna & Font Aplikasi", fontWeight = FontWeight.SemiBold)
       }
 
       OutlinedButton(

@@ -188,3 +188,151 @@ data class AdminDashboardStats(
   val wajahTerdaftar: Int = 0,
   val pengajuanPending: Int = 0,
 )
+
+@Serializable
+data class AdminProfileUpdateRequest(
+  val nip: String? = null,
+  @SerialName("full_name") val fullName: String,
+  val department: String,
+  val role: String,
+)
+
+enum class ReportPeriodType(val label: String) {
+  HARIAN("Harian"),
+  BULANAN("Bulanan"),
+  SEMESTER("Per-Semester"),
+}
+
+enum class DailyAttendanceFilter(val label: String) {
+  SEMUA("Semua"),
+  HADIR("Tepat Waktu"),
+  TERLAMBAT("Terlambat"),
+  IZIN("Izin/Sakit"),
+  BELUM_ABSEN("Belum Absen"),
+}
+
+enum class RoleFilter(val label: String) {
+  SEMUA("Semua"),
+  ADMIN("Admin"),
+  PEGAWAI("Pegawai"),
+}
+
+enum class LeaderboardSortMode(val label: String) {
+  SKOR("Skor"),
+  KEHADIRAN("Kehadiran"),
+  JAM_MASUK("Jam Masuk"),
+  IZIN("Izin Sedikit"),
+}
+
+data class EmployeeRecapRow(
+  val profile: Profile,
+  val totalHadirTepat: Int,
+  val totalTerlambat: Int,
+  val totalIzin: Int,
+  val totalSakit: Int,
+  val totalCuti: Int,
+  val averageClockInMinutes: Double?,
+  val attendanceRatePercent: Double,
+  val totalHariHadir: Int,
+) {
+  val totalIzinGabungan: Int
+    get() = totalIzin + totalSakit + totalCuti
+}
+
+data class EmployeeLeaderboardEntry(
+  val rank: Int,
+  val profile: Profile,
+  val totalHadirTepat: Int,
+  val totalTerlambat: Int,
+  val totalHadir: Int,
+  val totalIzinDanCuti: Int,
+  val averageClockInMinutes: Double?,
+  val disciplineScore: Double,
+)
+
+enum class ScheduleWindowStatus {
+  OPEN,
+  BEFORE_OPEN,
+  AFTER_CLOSE,
+}
+
+@Serializable
+data class WorkSchedule(
+  val id: String = "",
+  val label: String = "Jadwal Utama",
+  @SerialName("clock_in_open_time") val clockInOpenTime: String = "06:00",
+  @SerialName("clock_in_close_time") val clockInCloseTime: String = "09:00",
+  @SerialName("work_start_time") val workStartTime: String = "07:00",
+  @SerialName("late_tolerance_minutes") val lateToleranceMinutes: Int = 15,
+  @SerialName("work_end_time") val workEndTime: String = "14:00",
+  @SerialName("clock_out_open_time") val clockOutOpenTime: String = "13:00",
+  @SerialName("clock_out_close_time") val clockOutCloseTime: String = "18:00",
+  @SerialName("updated_at") val updatedAt: String? = null,
+) {
+  private fun parseMinutes(raw: String, fallback: Int): Int {
+    val match = Regex("""^(\d{1,2}):(\d{2})""").find(raw.trim()) ?: return fallback
+    val h = match.groupValues[1].toIntOrNull() ?: return fallback
+    val m = match.groupValues[2].toIntOrNull() ?: return fallback
+    if (h !in 0..23 || m !in 0..59) return fallback
+    return h * 60 + m
+  }
+
+  val clockInOpenMinutes: Int
+    get() = parseMinutes(clockInOpenTime, 6 * 60)
+
+  val clockInCloseMinutes: Int
+    get() = parseMinutes(clockInCloseTime, 9 * 60)
+
+  val workStartMinutes: Int
+    get() = parseMinutes(workStartTime, 7 * 60)
+
+  val lateCutoffMinutes: Int
+    get() = (workStartMinutes + lateToleranceMinutes.coerceIn(0, 180)).coerceAtMost(23 * 60 + 59)
+
+  val lateCutoffFormatted: String
+    get() {
+      val c = lateCutoffMinutes
+      return String.format(java.util.Locale.US, "%02d:%02d", c / 60, c % 60)
+    }
+
+  val workEndMinutes: Int
+    get() = parseMinutes(workEndTime, 14 * 60)
+
+  val clockOutOpenMinutes: Int
+    get() = parseMinutes(clockOutOpenTime, 13 * 60)
+
+  val clockOutCloseMinutes: Int
+    get() = parseMinutes(clockOutCloseTime, 18 * 60)
+
+  fun clockInWindowStatus(nowMinutes: Int): ScheduleWindowStatus = when {
+    nowMinutes < clockInOpenMinutes -> ScheduleWindowStatus.BEFORE_OPEN
+    nowMinutes > clockInCloseMinutes -> ScheduleWindowStatus.AFTER_CLOSE
+    else -> ScheduleWindowStatus.OPEN
+  }
+
+  fun clockOutWindowStatus(nowMinutes: Int): ScheduleWindowStatus = when {
+    nowMinutes < clockOutOpenMinutes -> ScheduleWindowStatus.BEFORE_OPEN
+    nowMinutes > clockOutCloseMinutes -> ScheduleWindowStatus.AFTER_CLOSE
+    else -> ScheduleWindowStatus.OPEN
+  }
+
+  fun isLateAt(nowMinutes: Int): Boolean = nowMinutes > lateCutoffMinutes
+
+  companion object {
+    val DEFAULT = WorkSchedule()
+  }
+}
+
+@Serializable
+data class WorkScheduleUpsertRequest(
+  val label: String = "Jadwal Utama",
+  @SerialName("clock_in_open_time") val clockInOpenTime: String,
+  @SerialName("clock_in_close_time") val clockInCloseTime: String,
+  @SerialName("work_start_time") val workStartTime: String,
+  @SerialName("late_tolerance_minutes") val lateToleranceMinutes: Int,
+  @SerialName("work_end_time") val workEndTime: String,
+  @SerialName("clock_out_open_time") val clockOutOpenTime: String,
+  @SerialName("clock_out_close_time") val clockOutCloseTime: String,
+)
+
+

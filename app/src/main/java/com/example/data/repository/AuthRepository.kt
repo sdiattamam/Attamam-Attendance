@@ -1,11 +1,16 @@
 package com.example.data.repository
 
 import com.example.data.remote.SupabaseProvider
+import io.github.jan.supabase.auth.SignOutScope
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.auth.providers.builtin.Email
 import io.github.jan.supabase.auth.status.SessionStatus
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
@@ -82,8 +87,27 @@ class AuthRepository {
     }
   }
 
-  suspend fun signOut() {
-    if (!SupabaseProvider.isConfigured) return
-    SupabaseProvider.client.auth.signOut()
+  suspend fun signOut() = withContext(Dispatchers.IO) {
+    if (!SupabaseProvider.isConfigured) return@withContext
+    val auth = SupabaseProvider.client.auth
+    val completed = try {
+      withTimeoutOrNull(3_000L) {
+        auth.signOut(SignOutScope.LOCAL)
+        true
+      } ?: false
+    } catch (ce: CancellationException) {
+      throw ce
+    } catch (_: Exception) {
+      false
+    }
+    if (!completed) {
+      try {
+        auth.sessionManager.deleteSession()
+      } catch (ce: CancellationException) {
+        throw ce
+      } catch (_: Exception) {
+        // Sesi UI tetap dibersihkan agar pengguna tidak tertahan di halaman profil
+      }
+    }
   }
 }

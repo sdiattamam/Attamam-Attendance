@@ -6,6 +6,8 @@ import com.example.data.model.AttendanceClockOutRequest
 import com.example.data.model.AttendanceStatus
 import com.example.data.model.AttendanceSummary
 import com.example.data.model.OfficeLocation
+import com.example.data.model.ScheduleWindowStatus
+import com.example.data.model.WorkSchedule
 import com.example.data.remote.SupabaseProvider
 import com.example.util.DateTimeHelper
 import io.github.jan.supabase.postgrest.postgrest
@@ -26,6 +28,18 @@ class AttendanceRepository {
         limit(1)
       }
       .decodeSingleOrNull<OfficeLocation>()
+  }
+
+  suspend fun getActiveWorkSchedule(): WorkSchedule {
+    val client = SupabaseProvider.requireClient()
+    return runCatching {
+      client.postgrest
+        .from(SupabaseProvider.TABLE_WORK_SCHEDULES)
+        .select {
+          limit(1)
+        }
+        .decodeSingleOrNull<WorkSchedule>()
+    }.getOrNull() ?: WorkSchedule.DEFAULT
   }
 
   suspend fun getTodayAttendance(userId: String): Attendance? {
@@ -126,9 +140,21 @@ class AttendanceRepository {
     longitude: Double,
     similarityScore: Double,
     photoBytes: ByteArray?,
+    schedule: WorkSchedule = WorkSchedule.DEFAULT,
     notes: String? = null,
   ): Attendance {
     val client = SupabaseProvider.requireClient()
+    val nowMinutes = DateTimeHelper.currentMinutesOfDayWib()
+    when (schedule.clockInWindowStatus(nowMinutes)) {
+      ScheduleWindowStatus.BEFORE_OPEN -> throw IllegalStateException(
+        "Absen masuk belum dibuka. Jadwal dibuka pukul ${schedule.clockInOpenTime}–${schedule.clockInCloseTime} WIB."
+      )
+      ScheduleWindowStatus.AFTER_CLOSE -> throw IllegalStateException(
+        "Absen masuk sudah ditutup (batas akhir pukul ${schedule.clockInCloseTime} WIB)."
+      )
+      ScheduleWindowStatus.OPEN -> Unit
+    }
+
     val existing = getTodayAttendance(userId)
     if (existing != null && existing.clockInTime != null) {
       throw IllegalStateException("Anda sudah melakukan absensi masuk hari ini.")
@@ -138,7 +164,7 @@ class AttendanceRepository {
       uploadAttendancePhoto(userId = userId, jpegBytes = bytes, prefix = "in")
     }
 
-    val status = if (DateTimeHelper.isLateClockIn()) {
+    val status = if (schedule.isLateAt(nowMinutes)) {
       AttendanceStatus.TERLAMBAT
     } else {
       AttendanceStatus.HADIR
@@ -168,9 +194,21 @@ class AttendanceRepository {
     userId: String,
     latitude: Double,
     longitude: Double,
+    schedule: WorkSchedule = WorkSchedule.DEFAULT,
     notes: String? = null,
   ): Attendance {
     val client = SupabaseProvider.requireClient()
+    val nowMinutes = DateTimeHelper.currentMinutesOfDayWib()
+    when (schedule.clockOutWindowStatus(nowMinutes)) {
+      ScheduleWindowStatus.BEFORE_OPEN -> throw IllegalStateException(
+        "Absen pulang belum dibuka. Jadwal dibuka pukul ${schedule.clockOutOpenTime}–${schedule.clockOutCloseTime} WIB."
+      )
+      ScheduleWindowStatus.AFTER_CLOSE -> throw IllegalStateException(
+        "Absen pulang sudah ditutup (batas akhir pukul ${schedule.clockOutCloseTime} WIB)."
+      )
+      ScheduleWindowStatus.OPEN -> Unit
+    }
+
     val existing = getTodayAttendance(userId)
       ?: throw IllegalStateException("Belum ada catatan absensi masuk hari ini.")
     if (existing.clockOutTime != null) {

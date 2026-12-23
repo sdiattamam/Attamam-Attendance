@@ -54,12 +54,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.data.model.AttendanceStatus
 import com.example.data.model.Profile
+import com.example.data.model.ScheduleWindowStatus
 import com.example.ui.components.AttendanceStatusBadge
 import com.example.ui.components.BannerTone
 import com.example.ui.components.EmeraldGeometricBanner
 import com.example.ui.components.InlineStatusBanner
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.SummaryStatCard
+import com.example.ui.theme.LocalAppAppearance
 import com.example.ui.theme.StatusInfo
 import com.example.ui.theme.StatusInfoContainer
 import com.example.ui.theme.StatusSuccess
@@ -85,6 +87,10 @@ fun HomeScreen(
   val today = uiState.todayAttendance
   val hasClockedIn = today?.clockInTime != null
   val hasClockedOut = today?.clockOutTime != null
+  val schedule = uiState.workSchedule
+  val nowMinutes = DateTimeHelper.currentMinutesOfDayWib()
+  val clockInWindow = schedule.clockInWindowStatus(nowMinutes)
+  val clockOutWindow = schedule.clockOutWindowStatus(nowMinutes)
   val displayName = profile?.fullName?.takeIf { it.isNotBlank() } ?: userEmail?.substringBefore("@") ?: "Guru At-Tamam"
   val (year, month) = DateTimeHelper.currentYearMonthWib()
   val todayLabel = DateTimeHelper.formatDisplayDate(DateTimeHelper.todayIsoDate())
@@ -105,6 +111,7 @@ fun HomeScreen(
         .padding(horizontal = 20.dp, vertical = 14.dp),
       verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
+      val appearance = LocalAppAppearance.current
       Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -112,7 +119,7 @@ fun HomeScreen(
       ) {
         Column(modifier = Modifier.weight(1f)) {
           Text(
-            text = "SD Islam At-Tamam",
+            text = appearance.schoolName,
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.primary,
           )
@@ -278,13 +285,26 @@ fun HomeScreen(
             )
           }
 
+          Text(
+            text = "Jadwal masuk ${schedule.clockInOpenTime}–${schedule.clockInCloseTime} • Tepat ≤ ${schedule.lateCutoffFormatted} • Pulang ${schedule.clockOutOpenTime}–${schedule.clockOutCloseTime} WIB",
+            style = MaterialTheme.typography.labelSmall,
+            color = Color.White.copy(alpha = 0.88f),
+          )
+
           Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
           ) {
+            val clockInEnabled = !hasClockedIn && clockInWindow == ScheduleWindowStatus.OPEN
+            val clockInLabel = when {
+              hasClockedIn -> "Sudah Masuk"
+              clockInWindow == ScheduleWindowStatus.BEFORE_OPEN -> "Buka ${schedule.clockInOpenTime}"
+              clockInWindow == ScheduleWindowStatus.AFTER_CLOSE -> "Masuk Ditutup"
+              else -> "Absen Masuk"
+            }
             Button(
               onClick = onClockInClick,
-              enabled = !hasClockedIn,
+              enabled = clockInEnabled,
               colors = ButtonDefaults.buttonColors(
                 containerColor = MaterialTheme.colorScheme.secondary,
                 contentColor = MaterialTheme.colorScheme.onSecondary,
@@ -304,21 +324,30 @@ fun HomeScreen(
               )
               Spacer(modifier = Modifier.width(6.dp))
               Text(
-                text = if (hasClockedIn) "Sudah Masuk" else "Absen Masuk",
+                text = clockInLabel,
                 fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
               )
             }
 
+            val clockOutEnabled = hasClockedIn && !hasClockedOut && clockOutWindow == ScheduleWindowStatus.OPEN
+            val clockOutLabel = when {
+              hasClockedOut -> "Sudah Pulang"
+              !hasClockedIn -> "Absen Pulang"
+              clockOutWindow == ScheduleWindowStatus.BEFORE_OPEN -> "Buka ${schedule.clockOutOpenTime}"
+              clockOutWindow == ScheduleWindowStatus.AFTER_CLOSE -> "Pulang Ditutup"
+              else -> "Absen Pulang"
+            }
             OutlinedButton(
               onClick = onClockOutClick,
-              enabled = hasClockedIn && !hasClockedOut,
+              enabled = clockOutEnabled,
               colors = ButtonDefaults.outlinedButtonColors(
                 contentColor = Color.White,
                 disabledContentColor = Color.White.copy(alpha = 0.55f),
               ),
               border = androidx.compose.foundation.BorderStroke(
                 1.dp,
-                Color.White.copy(alpha = if (hasClockedIn && !hasClockedOut) 0.75f else 0.30f),
+                Color.White.copy(alpha = if (clockOutEnabled) 0.75f else 0.30f),
               ),
               shape = RoundedCornerShape(14.dp),
               modifier = Modifier
@@ -333,8 +362,9 @@ fun HomeScreen(
               )
               Spacer(modifier = Modifier.width(6.dp))
               Text(
-                text = if (hasClockedOut) "Sudah Pulang" else "Absen Pulang",
+                text = clockOutLabel,
                 fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
               )
             }
           }

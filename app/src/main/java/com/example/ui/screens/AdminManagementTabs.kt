@@ -74,18 +74,35 @@ fun AdminEmployeesTabContent(
   currentAdminId: String?,
   profiles: List<Profile>,
   searchQuery: String,
+  roleFilter: com.example.data.model.RoleFilter,
+  availableDepartments: List<String>,
+  selectedDepartmentFilter: String?,
   onSearchQueryChange: (String) -> Unit,
+  onRoleFilterChange: (com.example.data.model.RoleFilter) -> Unit,
+  onDepartmentFilterChange: (String?) -> Unit,
   onUpdateRole: (targetUserId: String, newRole: String) -> Unit,
+  onEditEmployee: (targetUserId: String, fullName: String, nip: String?, department: String, role: String) -> Unit,
+  onDeleteEmployee: (targetUserId: String) -> Unit,
 ) {
   var roleTargetProfile by remember { mutableStateOf<Profile?>(null) }
+  var editTargetProfile by remember { mutableStateOf<Profile?>(null) }
+  var deleteTargetProfile by remember { mutableStateOf<Profile?>(null) }
 
-  val filteredProfiles = remember(profiles, searchQuery) {
+  val filteredProfiles = remember(profiles, searchQuery, roleFilter, selectedDepartmentFilter) {
     val q = searchQuery.trim()
-    if (q.isBlank()) profiles
-    else profiles.filter {
-      it.fullName.contains(q, ignoreCase = true) ||
-        it.department.contains(q, ignoreCase = true) ||
-        (it.nip?.contains(q, ignoreCase = true) == true)
+    profiles.filter { p ->
+      val roleOk = when (roleFilter) {
+        com.example.data.model.RoleFilter.SEMUA -> true
+        com.example.data.model.RoleFilter.ADMIN -> p.isAdmin
+        com.example.data.model.RoleFilter.PEGAWAI -> !p.isAdmin
+      }
+      val deptOk = selectedDepartmentFilter.isNullOrBlank() ||
+        p.department.equals(selectedDepartmentFilter, ignoreCase = true)
+      val qOk = q.isBlank() ||
+        p.fullName.contains(q, ignoreCase = true) ||
+        p.department.contains(q, ignoreCase = true) ||
+        (p.nip?.contains(q, ignoreCase = true) == true)
+      roleOk && deptOk && qOk
     }
   }
 
@@ -120,6 +137,44 @@ fun AdminEmployeesTabContent(
     )
   }
 
+  editTargetProfile?.let { target ->
+    EmployeeEditorDialog(
+      profile = target,
+      isSelf = target.id == currentAdminId,
+      onDismiss = { editTargetProfile = null },
+      onSave = { name, nip, dept, role ->
+        onEditEmployee(target.id, name, nip, dept, role)
+        editTargetProfile = null
+      },
+    )
+  }
+
+  deleteTargetProfile?.let { target ->
+    AlertDialog(
+      onDismissRequest = { deleteTargetProfile = null },
+      title = { Text("Hapus Pegawai?") },
+      text = {
+        Text(
+          "Data profil, riwayat absensi, dan pengajuan izin milik \"${target.fullName}\" akan dihapus dari aplikasi. " +
+            "Catatan: untuk menghapus akun login email sepenuhnya, hapus juga di Supabase Dashboard → Authentication."
+        )
+      },
+      confirmButton = {
+        Button(
+          onClick = {
+            onDeleteEmployee(target.id)
+            deleteTargetProfile = null
+          },
+          colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+          modifier = Modifier.testTag("admin_confirm_delete_employee_button"),
+        ) { Text("Hapus") }
+      },
+      dismissButton = {
+        TextButton(onClick = { deleteTargetProfile = null }) { Text("Batal") }
+      },
+    )
+  }
+
   Column(modifier = Modifier.fillMaxSize()) {
     OutlinedTextField(
       value = searchQuery,
@@ -134,11 +189,39 @@ fun AdminEmployeesTabContent(
         .testTag("admin_employee_search_input"),
     )
 
+    Row(
+      modifier = Modifier
+        .fillMaxWidth()
+        .padding(horizontal = 20.dp, vertical = 2.dp),
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+      com.example.data.model.RoleFilter.entries.forEach { rf ->
+        androidx.compose.material3.FilterChip(
+          selected = roleFilter == rf,
+          onClick = { onRoleFilterChange(rf) },
+          label = { Text(rf.label) },
+          modifier = Modifier.testTag("admin_emp_role_${rf.name.lowercase()}"),
+        )
+      }
+    }
+
+    if (availableDepartments.isNotEmpty()) {
+      androidx.compose.foundation.layout.Box(
+        modifier = Modifier.padding(horizontal = 20.dp, vertical = 2.dp)
+      ) {
+        DepartmentFilterRow(
+          departments = availableDepartments,
+          selectedDepartment = selectedDepartmentFilter,
+          onSelect = onDepartmentFilterChange,
+        )
+      }
+    }
+
     if (filteredProfiles.isEmpty()) {
       EmptyStateView(
         icon = Icons.Outlined.Group,
         title = "Pegawai Tidak Ditemukan",
-        description = "Tidak ada data guru atau staf yang cocok dengan pencarian Anda.",
+        description = "Tidak ada data guru atau staf yang cocok dengan filter atau pencarian Anda.",
       )
     } else {
       LazyColumn(
@@ -210,28 +293,38 @@ fun AdminEmployeesTabContent(
                   )
                 }
 
-                if (!isSelf) {
-                  OutlinedButton(
-                    onClick = { roleTargetProfile = profile },
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier
-                      .height(48.dp)
-                      .testTag("admin_toggle_role_${profile.id}"),
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                  IconButton(
+                    onClick = { editTargetProfile = profile },
+                    modifier = Modifier.testTag("admin_edit_employee_${profile.id}"),
                   ) {
                     Icon(
-                      imageVector = Icons.Outlined.AdminPanelSettings,
-                      contentDescription = null,
-                      modifier = Modifier.size(16.dp),
+                      imageVector = Icons.Outlined.Edit,
+                      contentDescription = "Edit pegawai ${profile.fullName}",
                     )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(if (profile.isAdmin) "Ubah ke Pegawai" else "Jadikan Admin")
                   }
-                } else {
-                  Text(
-                    text = "Akun Anda",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                  )
+                  if (!isSelf) {
+                    IconButton(
+                      onClick = { roleTargetProfile = profile },
+                      modifier = Modifier.testTag("admin_toggle_role_${profile.id}"),
+                    ) {
+                      Icon(
+                        imageVector = Icons.Outlined.AdminPanelSettings,
+                        contentDescription = if (profile.isAdmin) "Ubah ke pegawai" else "Jadikan admin",
+                        tint = MaterialTheme.colorScheme.primary,
+                      )
+                    }
+                    IconButton(
+                      onClick = { deleteTargetProfile = profile },
+                      modifier = Modifier.testTag("admin_delete_employee_${profile.id}"),
+                    ) {
+                      Icon(
+                        imageVector = Icons.Outlined.DeleteOutline,
+                        contentDescription = "Hapus pegawai ${profile.fullName}",
+                        tint = MaterialTheme.colorScheme.error,
+                      )
+                    }
+                  }
                 }
               }
             }
@@ -241,6 +334,92 @@ fun AdminEmployeesTabContent(
       }
     }
   }
+}
+
+@Composable
+private fun EmployeeEditorDialog(
+  profile: Profile,
+  isSelf: Boolean,
+  onDismiss: () -> Unit,
+  onSave: (fullName: String, nip: String?, department: String, role: String) -> Unit,
+) {
+  var fullName by rememberSaveable(profile.id) { mutableStateOf(profile.fullName) }
+  var nip by rememberSaveable(profile.id) { mutableStateOf(profile.nip.orEmpty()) }
+  var department by rememberSaveable(profile.id) { mutableStateOf(profile.department) }
+  var isAdminRole by rememberSaveable(profile.id) { mutableStateOf(profile.isAdmin) }
+
+  AlertDialog(
+    onDismissRequest = onDismiss,
+    title = { Text("Edit Data Pegawai") },
+    text = {
+      Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        OutlinedTextField(
+          value = fullName,
+          onValueChange = { fullName = it },
+          label = { Text("Nama Lengkap") },
+          singleLine = true,
+          modifier = Modifier
+            .fillMaxWidth()
+            .testTag("admin_edit_emp_name_input"),
+        )
+        OutlinedTextField(
+          value = nip,
+          onValueChange = { nip = it },
+          label = { Text("NIP / NIY") },
+          singleLine = true,
+          modifier = Modifier
+            .fillMaxWidth()
+            .testTag("admin_edit_emp_nip_input"),
+        )
+        OutlinedTextField(
+          value = department,
+          onValueChange = { department = it },
+          label = { Text("Unit / Mata Pelajaran") },
+          singleLine = true,
+          modifier = Modifier
+            .fillMaxWidth()
+            .testTag("admin_edit_emp_dept_input"),
+        )
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Column(modifier = Modifier.weight(1f)) {
+            Text("Akses Admin", style = MaterialTheme.typography.bodyMedium)
+            if (isSelf) {
+              Text(
+                text = "Akun sendiri tidak dapat diturunkan",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
+          }
+          Switch(
+            checked = isAdminRole,
+            enabled = !isSelf,
+            onCheckedChange = { isAdminRole = it },
+          )
+        }
+      }
+    },
+    confirmButton = {
+      Button(
+        onClick = {
+          onSave(
+            fullName,
+            nip.takeIf { it.isNotBlank() },
+            department,
+            if (isAdminRole) "admin" else "employee",
+          )
+        },
+        modifier = Modifier.testTag("admin_save_employee_button"),
+      ) { Text("Simpan") }
+    },
+    dismissButton = {
+      TextButton(onClick = onDismiss) { Text("Batal") }
+    },
+  )
 }
 
 @Composable

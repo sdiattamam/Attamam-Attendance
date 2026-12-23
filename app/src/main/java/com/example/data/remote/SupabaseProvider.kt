@@ -31,6 +31,7 @@ object SupabaseProvider {
   const val TABLE_OFFICE_LOCATIONS = "office_locations"
   const val TABLE_ATTENDANCES = "attendances"
   const val TABLE_LEAVE_REQUESTS = "leave_requests"
+  const val TABLE_WORK_SCHEDULES = "work_schedules"
 
   private val rawUrl: String = BuildConfig.SUPABASE_URL.trim().trimEnd('/')
   private val rawAnonKey: String = BuildConfig.SUPABASE_ANON_KEY.trim()

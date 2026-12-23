@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.model.Attendance
 import com.example.data.model.AttendanceSummary
 import com.example.data.model.OfficeLocation
+import com.example.data.model.WorkSchedule
 import com.example.data.repository.AttendanceRepository
 import com.example.util.DateTimeHelper
 import com.example.util.FaceEmbeddingHelper
@@ -20,6 +21,7 @@ import kotlinx.coroutines.launch
 
 data class AttendanceUiState(
   val officeLocation: OfficeLocation? = null,
+  val workSchedule: WorkSchedule = WorkSchedule.DEFAULT,
   val todayAttendance: Attendance? = null,
   val monthlySummary: AttendanceSummary = AttendanceSummary(),
   val geofenceStatus: GeofenceStatus? = null,
@@ -43,10 +45,12 @@ class AttendanceViewModel(
       try {
         val (year, month) = DateTimeHelper.currentYearMonthWib()
         val office = attendanceRepository.getActiveOfficeLocation()
+        val schedule = attendanceRepository.getActiveWorkSchedule()
         val today = attendanceRepository.getTodayAttendance(userId)
         val summary = attendanceRepository.getMonthlySummary(userId, year, month)
         _uiState.value = _uiState.value.copy(
           officeLocation = office,
+          workSchedule = schedule,
           todayAttendance = today,
           monthlySummary = summary,
           isLoadingDashboard = false,
@@ -147,12 +151,16 @@ class AttendanceViewModel(
           )
         }
 
+        val schedule = attendanceRepository.getActiveWorkSchedule()
+        _uiState.value = _uiState.value.copy(workSchedule = schedule)
+
         val saved = attendanceRepository.clockIn(
           userId = userId,
           latitude = location.latitude,
           longitude = location.longitude,
           similarityScore = match.similarity.toDouble(),
           photoBytes = photoBytes,
+          schedule = schedule,
           notes = notes,
         )
         val (year, month) = DateTimeHelper.currentYearMonthWib()
@@ -226,10 +234,14 @@ class AttendanceViewModel(
           )
         }
 
+        val schedule = attendanceRepository.getActiveWorkSchedule()
+        _uiState.value = _uiState.value.copy(workSchedule = schedule)
+
         val saved = attendanceRepository.clockOut(
           userId = userId,
           latitude = location.latitude,
           longitude = location.longitude,
+          schedule = schedule,
           notes = notes,
         )
         _uiState.value = _uiState.value.copy(

@@ -32,8 +32,10 @@ import androidx.compose.material.icons.outlined.EventNote
 import androidx.compose.material.icons.outlined.Face
 import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.outlined.HourglassEmpty
+import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -44,6 +46,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -62,10 +65,15 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.data.model.Attendance
 import com.example.data.model.AttendanceStatus
+import com.example.data.model.DailyAttendanceFilter
+import com.example.data.model.EmployeeRecapRow
+import com.example.data.model.LeaderboardSortMode
 import com.example.data.model.LeaveRequest
 import com.example.data.model.LeaveStatus
 import com.example.data.model.LeaveType
 import com.example.data.model.Profile
+import com.example.data.model.ReportPeriodType
+import com.example.data.model.RoleFilter
 import com.example.ui.components.AttendanceStatusBadge
 import com.example.ui.components.BannerTone
 import com.example.ui.components.EmptyStateView
@@ -92,11 +100,33 @@ fun AdminDashboardScreen(
   isAdmin: Boolean,
   currentAdminId: String?,
   uiState: AdminUiState,
+  filteredRecapRows: List<EmployeeRecapRow>,
   onSelectSection: (AdminSection) -> Unit,
   onSearchQueryChange: (String) -> Unit,
+  onDailyStatusFilterChange: (DailyAttendanceFilter) -> Unit,
+  onDepartmentFilterChange: (String?) -> Unit,
+  onEmployeeRoleFilterChange: (RoleFilter) -> Unit,
+  onSelectReportPeriodType: (ReportPeriodType) -> Unit,
+  onShiftReportPeriod: (Int) -> Unit,
+  onSelectLeaderboardSortMode: (LeaderboardSortMode) -> Unit,
+  onBuildExcelBytes: (schoolName: String, primaryHexRgb: String) -> ByteArray,
+  onExportSuccess: (String) -> Unit,
+  onExportError: (String) -> Unit,
+  onOpenAppearanceSettings: () -> Unit,
   onRefresh: () -> Unit,
   onShiftDate: (Int) -> Unit,
   onUpdateRole: (targetUserId: String, newRole: String) -> Unit,
+  onEditEmployee: (targetUserId: String, fullName: String, nip: String?, department: String, role: String) -> Unit,
+  onDeleteEmployee: (targetUserId: String) -> Unit,
+  onSaveSchedule: (
+    clockInOpen: String,
+    clockInClose: String,
+    workStart: String,
+    lateToleranceMinutes: Int,
+    workEnd: String,
+    clockOutOpen: String,
+    clockOutClose: String,
+  ) -> Unit,
   onSaveLocation: (existingId: String?, name: String, lat: String, lng: String, radius: String, isActive: Boolean) -> Unit,
   onDeleteLocation: (locationId: String) -> Unit,
   onReviewLeave: (requestId: String, newStatus: LeaveStatus) -> Unit,
@@ -132,7 +162,7 @@ fun AdminDashboardScreen(
     Column(
       modifier = Modifier
         .fillMaxSize()
-        .widthIn(max = 720.dp)
+        .widthIn(max = 760.dp)
         .statusBarsPadding(),
     ) {
       Column(
@@ -153,25 +183,37 @@ fun AdminDashboardScreen(
               color = MaterialTheme.colorScheme.onBackground,
             )
             Text(
-              text = "Pantau kehadiran, kelola guru & titik lokasi sekolah",
+              text = "Rekap Excel, leaderboard, kelola pegawai & tema aplikasi",
               style = MaterialTheme.typography.bodySmall,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
           }
-          IconButton(
-            onClick = {
-              onClearActionState()
-              onRefresh()
-            },
-            modifier = Modifier.testTag("admin_refresh_button"),
-          ) {
-            if (uiState.isLoading) {
-              CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
-            } else {
+          Row {
+            IconButton(
+              onClick = onOpenAppearanceSettings,
+              modifier = Modifier.testTag("admin_appearance_button"),
+            ) {
               Icon(
-                imageVector = Icons.Outlined.Refresh,
-                contentDescription = "Muat ulang data admin",
+                imageVector = Icons.Outlined.Palette,
+                contentDescription = "Atur tema, warna & font",
+                tint = MaterialTheme.colorScheme.primary,
               )
+            }
+            IconButton(
+              onClick = {
+                onClearActionState()
+                onRefresh()
+              },
+              modifier = Modifier.testTag("admin_refresh_button"),
+            ) {
+              if (uiState.isLoading) {
+                CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
+              } else {
+                Icon(
+                  imageVector = Icons.Outlined.Refresh,
+                  contentDescription = "Muat ulang data admin",
+                )
+              }
             }
           }
         }
@@ -208,14 +250,47 @@ fun AdminDashboardScreen(
         AdminSection.KEHADIRAN -> AdminDailyAttendanceContent(
           uiState = uiState,
           onShiftDate = onShiftDate,
+          onSearchQueryChange = onSearchQueryChange,
+          onStatusFilterChange = onDailyStatusFilterChange,
+          onDepartmentFilterChange = onDepartmentFilterChange,
           onRequestPhotoUrl = onRequestPhotoUrl,
+        )
+        AdminSection.REKAP -> AdminRecapTabContent(
+          uiState = uiState,
+          recapRows = filteredRecapRows,
+          onSelectPeriodType = onSelectReportPeriodType,
+          onShiftPeriod = onShiftReportPeriod,
+          onSelectDepartment = onDepartmentFilterChange,
+          onBuildExcelBytes = onBuildExcelBytes,
+          onExportSuccess = onExportSuccess,
+          onExportError = onExportError,
+        )
+        AdminSection.RANKING -> AdminLeaderboardTabContent(
+          uiState = uiState,
+          onSelectPeriodType = onSelectReportPeriodType,
+          onShiftPeriod = onShiftReportPeriod,
+          onSelectDepartment = onDepartmentFilterChange,
+          onSelectSortMode = onSelectLeaderboardSortMode,
         )
         AdminSection.PEGAWAI -> AdminEmployeesTabContent(
           currentAdminId = currentAdminId,
           profiles = uiState.profiles,
           searchQuery = uiState.searchQuery,
+          roleFilter = uiState.employeeRoleFilter,
+          availableDepartments = uiState.availableDepartments,
+          selectedDepartmentFilter = uiState.selectedDepartmentFilter,
           onSearchQueryChange = onSearchQueryChange,
+          onRoleFilterChange = onEmployeeRoleFilterChange,
+          onDepartmentFilterChange = onDepartmentFilterChange,
           onUpdateRole = onUpdateRole,
+          onEditEmployee = onEditEmployee,
+          onDeleteEmployee = onDeleteEmployee,
+        )
+        AdminSection.JADWAL -> AdminScheduleTabContent(
+          schedule = uiState.workSchedule,
+          isTableMissing = uiState.isScheduleTableMissing,
+          isSaving = uiState.actionState is UiState.Loading,
+          onSaveSchedule = onSaveSchedule,
         )
         AdminSection.LOKASI -> AdminLocationsTabContent(
           locations = uiState.officeLocations,
@@ -437,10 +512,43 @@ private fun PendingLeaveApprovalCard(
 private fun AdminDailyAttendanceContent(
   uiState: AdminUiState,
   onShiftDate: (Int) -> Unit,
+  onSearchQueryChange: (String) -> Unit,
+  onStatusFilterChange: (DailyAttendanceFilter) -> Unit,
+  onDepartmentFilterChange: (String?) -> Unit,
   onRequestPhotoUrl: (String, String?) -> Unit,
 ) {
   val attendanceByUser = remember(uiState.attendances) {
     uiState.attendances.associateBy { it.userId }
+  }
+
+  val filteredProfiles = remember(
+    uiState.profiles,
+    attendanceByUser,
+    uiState.searchQuery,
+    uiState.dailyStatusFilter,
+    uiState.selectedDepartmentFilter,
+  ) {
+    val q = uiState.searchQuery.trim()
+    uiState.profiles.filter { profile ->
+      val record = attendanceByUser[profile.id]
+      val statusOk = when (uiState.dailyStatusFilter) {
+        DailyAttendanceFilter.SEMUA -> true
+        DailyAttendanceFilter.HADIR -> record != null && AttendanceStatus.fromDbValue(record.status) == AttendanceStatus.HADIR
+        DailyAttendanceFilter.TERLAMBAT -> record != null && AttendanceStatus.fromDbValue(record.status) == AttendanceStatus.TERLAMBAT
+        DailyAttendanceFilter.IZIN -> record != null && (
+          AttendanceStatus.fromDbValue(record.status) == AttendanceStatus.IZIN ||
+            AttendanceStatus.fromDbValue(record.status) == AttendanceStatus.SAKIT
+          )
+        DailyAttendanceFilter.BELUM_ABSEN -> record == null
+      }
+      val deptOk = uiState.selectedDepartmentFilter.isNullOrBlank() ||
+        profile.department.equals(uiState.selectedDepartmentFilter, ignoreCase = true)
+      val qOk = q.isBlank() ||
+        profile.fullName.contains(q, ignoreCase = true) ||
+        profile.department.contains(q, ignoreCase = true) ||
+        (profile.nip?.contains(q, ignoreCase = true) == true)
+      statusOk && deptOk && qOk
+    }
   }
 
   Column(modifier = Modifier.fillMaxSize()) {
@@ -450,7 +558,7 @@ private fun AdminDailyAttendanceContent(
       tonalElevation = 1.dp,
       modifier = Modifier
         .fillMaxWidth()
-        .padding(horizontal = 20.dp, vertical = 6.dp),
+        .padding(horizontal = 20.dp, vertical = 4.dp),
     ) {
       Row(
         modifier = Modifier
@@ -479,11 +587,48 @@ private fun AdminDailyAttendanceContent(
       }
     }
 
-    if (uiState.profiles.isEmpty()) {
+    OutlinedTextField(
+      value = uiState.searchQuery,
+      onValueChange = onSearchQueryChange,
+      label = { Text("Cari nama, NIP, atau unit...") },
+      leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+      singleLine = true,
+      shape = RoundedCornerShape(14.dp),
+      modifier = Modifier
+        .fillMaxWidth()
+        .padding(horizontal = 20.dp, vertical = 6.dp)
+        .testTag("admin_daily_search_input"),
+    )
+
+    LazyRow(
+      contentPadding = PaddingValues(horizontal = 20.dp),
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+      items(DailyAttendanceFilter.entries) { filter ->
+        FilterChip(
+          selected = uiState.dailyStatusFilter == filter,
+          onClick = { onStatusFilterChange(filter) },
+          label = { Text(filter.label) },
+          modifier = Modifier.testTag("admin_daily_filter_${filter.name.lowercase()}"),
+        )
+      }
+    }
+
+    if (uiState.availableDepartments.isNotEmpty()) {
+      Box(modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)) {
+        DepartmentFilterRow(
+          departments = uiState.availableDepartments,
+          selectedDepartment = uiState.selectedDepartmentFilter,
+          onSelect = onDepartmentFilterChange,
+        )
+      }
+    }
+
+    if (filteredProfiles.isEmpty()) {
       EmptyStateView(
         icon = Icons.Outlined.Group,
-        title = "Belum Ada Pegawai",
-        description = "Data kehadiran guru dan tenaga kependidikan akan tampil setelah pegawai mendaftar.",
+        title = "Tidak Ada Data Cocok",
+        description = "Tidak ditemukan catatan kehadiran sesuai filter atau pencarian Anda.",
       )
     } else {
       LazyColumn(
@@ -491,7 +636,7 @@ private fun AdminDailyAttendanceContent(
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
       ) {
-        items(uiState.profiles, key = { it.id }) { profile ->
+        items(filteredProfiles, key = { it.id }) { profile ->
           val record = attendanceByUser[profile.id]
           AdminEmployeeAttendanceRow(
             profile = profile,

@@ -1,6 +1,8 @@
 package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import com.example.data.local.AppColorPreset
 
 // Brand Palette: SD Islam At-Tamam (Emerald & Warm Gold)
 val EmeraldPrimary = Color(0xFF0D5C43)
@@ -61,3 +63,83 @@ val StatusInfo = Color(0xFF1E6E9E)
 val StatusInfoContainer = Color(0xFFD6ECFA)
 val StatusError = Color(0xFFBA1A1A)
 val StatusErrorContainer = Color(0xFFFFDAD6)
+
+// Leaderboard Medal Colors
+val MedalGold = Color(0xFFD49B1A)
+val MedalGoldContainer = Color(0xFFFFF0C2)
+val MedalSilver = Color(0xFF6B7785)
+val MedalSilverContainer = Color(0xFFE6ECF2)
+val MedalBronze = Color(0xFFA96533)
+val MedalBronzeContainer = Color(0xFFF6DFCE)
+
+data class AccentPaletteTokens(
+  val lightPrimary: Color,
+  val lightPrimaryContainer: Color,
+  val lightOnPrimaryContainer: Color,
+  val lightSecondary: Color,
+  val lightSecondaryContainer: Color,
+  val lightOnSecondaryContainer: Color,
+  val darkPrimary: Color,
+  val darkOnPrimary: Color,
+  val darkPrimaryContainer: Color,
+  val darkOnPrimaryContainer: Color,
+  val darkSecondary: Color,
+  val darkOnSecondary: Color,
+  val darkSecondaryContainer: Color,
+  val darkOnSecondaryContainer: Color,
+  val lightBackground: Color,
+  val lightSurfaceVariant: Color,
+  val darkBackground: Color,
+  val darkSurface: Color,
+  val darkSurfaceVariant: Color,
+)
+
+fun AppColorPreset.toPaletteTokens(): AccentPaletteTokens {
+  if (this == AppColorPreset.EMERALD) {
+    return AccentPaletteTokens(
+      lightPrimary = EmeraldPrimary,
+      lightPrimaryContainer = EmeraldPrimaryContainer,
+      lightOnPrimaryContainer = EmeraldOnPrimaryContainer,
+      lightSecondary = GoldSecondary,
+      lightSecondaryContainer = GoldSecondaryContainer,
+      lightOnSecondaryContainer = GoldOnSecondaryContainer,
+      darkPrimary = EmeraldDarkPrimary,
+      darkOnPrimary = EmeraldDarkOnPrimary,
+      darkPrimaryContainer = EmeraldDarkPrimaryContainer,
+      darkOnPrimaryContainer = EmeraldDarkOnPrimaryContainer,
+      darkSecondary = GoldDarkSecondary,
+      darkOnSecondary = GoldDarkOnSecondary,
+      darkSecondaryContainer = GoldDarkSecondaryContainer,
+      darkOnSecondaryContainer = GoldDarkOnSecondaryContainer,
+      lightBackground = LightBackground,
+      lightSurfaceVariant = LightSurfaceVariant,
+      darkBackground = DarkBackground,
+      darkSurface = DarkSurface,
+      darkSurfaceVariant = DarkSurfaceVariant,
+    )
+  }
+
+  val base = Color(swatchHex)
+  val accent = Color(accentHex)
+  return AccentPaletteTokens(
+    lightPrimary = base,
+    lightPrimaryContainer = lerp(base, Color.White, 0.80f),
+    lightOnPrimaryContainer = lerp(base, Color.Black, 0.55f),
+    lightSecondary = accent,
+    lightSecondaryContainer = lerp(accent, Color.White, 0.78f),
+    lightOnSecondaryContainer = lerp(accent, Color.Black, 0.55f),
+    darkPrimary = lerp(base, Color.White, 0.56f),
+    darkOnPrimary = lerp(base, Color.Black, 0.65f),
+    darkPrimaryContainer = lerp(base, Color.Black, 0.25f),
+    darkOnPrimaryContainer = lerp(base, Color.White, 0.82f),
+    darkSecondary = lerp(accent, Color.White, 0.58f),
+    darkOnSecondary = lerp(accent, Color.Black, 0.62f),
+    darkSecondaryContainer = lerp(accent, Color.Black, 0.30f),
+    darkOnSecondaryContainer = lerp(accent, Color.White, 0.82f),
+    lightBackground = lerp(base, Color(0xFFF9FAFB), 0.96f),
+    lightSurfaceVariant = lerp(base, Color(0xFFEAEEF0), 0.88f),
+    darkBackground = lerp(base, Color(0xFF0E1012), 0.92f),
+    darkSurface = lerp(base, Color(0xFF14181B), 0.90f),
+    darkSurfaceVariant = lerp(base, Color(0xFF23292D), 0.84f),
+  )
+}

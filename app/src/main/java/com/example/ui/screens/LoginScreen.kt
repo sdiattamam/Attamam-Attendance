@@ -64,6 +64,7 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.ui.components.BannerTone
 import com.example.ui.components.InlineStatusBanner
+import com.example.ui.theme.LocalAppAppearance
 import com.example.util.UiState
 import com.example.util.isLoading
 import com.example.viewmodel.AuthUiState
@@ -143,13 +144,14 @@ fun LoginScreen(
             }
           }
           Spacer(modifier = Modifier.height(12.dp))
+          val appearance = LocalAppAppearance.current
           Text(
-            text = "Attamam Attendance",
+            text = appearance.appDisplayName,
             style = MaterialTheme.typography.displayMedium,
             color = Color.White,
           )
           Text(
-            text = "Absensi Digital Guru & Tenaga Kependidikan\nSD Islam At-Tamam",
+            text = "${appearance.appSubtitle}\n${appearance.schoolName}",
             style = MaterialTheme.typography.bodyMedium,
             color = Color.White.copy(alpha = 0.90f),
           )

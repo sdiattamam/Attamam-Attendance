@@ -39,6 +39,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import com.example.ui.screens.AdminDashboardScreen
+import com.example.ui.screens.AppearanceSettingsScreen
 import com.example.ui.screens.CameraAttendanceScreen
 import com.example.ui.screens.CameraMode
 import com.example.ui.screens.HistoryScreen
@@ -53,6 +54,7 @@ import com.example.viewmodel.AuthViewModel
 import com.example.viewmodel.HistoryViewModel
 import com.example.viewmodel.LeaveViewModel
 import com.example.viewmodel.ProfileViewModel
+import com.example.viewmodel.ThemeViewModel
 import kotlinx.serialization.Serializable
 
 @Serializable data object RouteLogin
@@ -63,6 +65,7 @@ import kotlinx.serialization.Serializable
 @Serializable data object RouteLeave
 @Serializable data object RouteAdmin
 @Serializable data object RouteProfile
+@Serializable data object RouteAppearance
 
 private data class BottomNavTab(
   val route: Any,
@@ -89,6 +92,7 @@ private val adminTabs = listOf(
 
 @Composable
 fun AttamamAppRoot(
+  themeViewModel: ThemeViewModel = viewModel(),
   authViewModel: AuthViewModel = viewModel(),
   attendanceViewModel: AttendanceViewModel = viewModel(),
   historyViewModel: HistoryViewModel = viewModel(),
@@ -97,6 +101,7 @@ fun AttamamAppRoot(
   adminViewModel: AdminViewModel = viewModel(),
 ) {
   val navController = rememberNavController()
+  val appearance by themeViewModel.appearance.collectAsStateWithLifecycle()
   val authState by authViewModel.uiState.collectAsStateWithLifecycle()
   val attendanceState by attendanceViewModel.uiState.collectAsStateWithLifecycle()
   val historyState by historyViewModel.uiState.collectAsStateWithLifecycle()
@@ -148,7 +153,7 @@ fun AttamamAppRoot(
     }
   }
 
-  LaunchedEffect(authState.isInitializing, authState.isAuthenticated) {
+  LaunchedEffect(authState.isInitializing, authState.isAuthenticated, currentDestination) {
     if (authState.isInitializing) return@LaunchedEffect
     if (authState.isAuthenticated) {
       val onAuthScreen = currentDestination?.hasRoute<RouteLogin>() == true
@@ -396,18 +401,53 @@ fun AttamamAppRoot(
       }
 
       composable<RouteAdmin> {
+        val filteredRecap = adminViewModel.filteredRecapRows()
         AdminDashboardScreen(
           isAdmin = isAdmin,
           currentAdminId = authState.userId,
           uiState = adminState,
+          filteredRecapRows = filteredRecap,
           onSelectSection = { adminViewModel.selectSection(it) },
           onSearchQueryChange = { adminViewModel.updateSearchQuery(it) },
+          onDailyStatusFilterChange = { adminViewModel.setDailyStatusFilter(it) },
+          onDepartmentFilterChange = { adminViewModel.setDepartmentFilter(it) },
+          onEmployeeRoleFilterChange = { adminViewModel.setEmployeeRoleFilter(it) },
+          onSelectReportPeriodType = { adminViewModel.setReportPeriodType(it) },
+          onShiftReportPeriod = { delta -> adminViewModel.shiftReportPeriod(delta) },
+          onSelectLeaderboardSortMode = { adminViewModel.setLeaderboardSortMode(it) },
+          onBuildExcelBytes = { schoolName, primaryHex ->
+            adminViewModel.buildExcelBytes(schoolName, primaryHex)
+          },
+          onExportSuccess = { msg -> adminViewModel.notifyActionSuccess(msg) },
+          onExportError = { msg -> adminViewModel.notifyActionError(msg) },
+          onOpenAppearanceSettings = { navController.navigate(RouteAppearance) },
           onRefresh = { adminViewModel.loadAll() },
           onShiftDate = { delta -> adminViewModel.shiftDate(delta) },
           onUpdateRole = { targetId, newRole ->
             authState.userId?.let { adminId ->
               adminViewModel.updateEmployeeRole(adminId, targetId, newRole)
             }
+          },
+          onEditEmployee = { targetId, fullName, nip, dept, role ->
+            authState.userId?.let { adminId ->
+              adminViewModel.updateEmployeeProfile(adminId, targetId, fullName, nip, dept, role)
+            }
+          },
+          onDeleteEmployee = { targetId ->
+            authState.userId?.let { adminId ->
+              adminViewModel.deleteEmployee(adminId, targetId)
+            }
+          },
+          onSaveSchedule = { inOpen, inClose, start, tol, end, outOpen, outClose ->
+            adminViewModel.saveWorkSchedule(
+              clockInOpen = inOpen,
+              clockInClose = inClose,
+              workStart = start,
+              lateToleranceMinutes = tol,
+              workEnd = end,
+              clockOutOpen = outOpen,
+              clockOutClose = outClose,
+            )
           },
           onSaveLocation = { existingId, name, lat, lng, radius, active ->
             adminViewModel.saveOfficeLocation(existingId, name, lat, lng, radius, active)
@@ -437,11 +477,35 @@ fun AttamamAppRoot(
           onEnrollOrUpdateFace = {
             navController.navigate(RouteCamera(mode = CameraMode.ENROLL.routeArg))
           },
-          onSignOut = { authViewModel.signOut() },
+          onOpenAppearanceSettings = {
+            navController.navigate(RouteAppearance)
+          },
+          onSignOut = {
+            authViewModel.signOut()
+            navController.navigate(RouteLogin) {
+              popUpTo(0) { inclusive = true }
+              launchSingleTop = true
+            }
+          },
           onClearMessage = {
             profileViewModel.clearUpdateState()
             profileViewModel.clearEnrollmentState()
           },
+        )
+      }
+
+      composable<RouteAppearance> {
+        AppearanceSettingsScreen(
+          appearance = appearance,
+          onThemeModeChange = { themeViewModel.setThemeMode(it) },
+          onColorPresetChange = { themeViewModel.setColorPreset(it) },
+          onFontPresetChange = { themeViewModel.setFontPreset(it) },
+          onFontScaleChange = { themeViewModel.setFontScale(it) },
+          onSaveIdentity = { displayName, schoolName, subtitle ->
+            themeViewModel.saveAppIdentity(displayName, schoolName, subtitle)
+          },
+          onResetDefaults = { themeViewModel.resetToDefaults() },
+          onBack = { navController.popBackStack() },
         )
       }
     }
