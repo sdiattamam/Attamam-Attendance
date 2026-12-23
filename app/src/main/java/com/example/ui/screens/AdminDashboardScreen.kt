@@ -1,0 +1,618 @@
+package com.example.ui.screens
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.AdminPanelSettings
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.EventNote
+import androidx.compose.material.icons.outlined.Face
+import androidx.compose.material.icons.outlined.Group
+import androidx.compose.material.icons.outlined.HourglassEmpty
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.VerifiedUser
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
+import com.example.data.model.Attendance
+import com.example.data.model.AttendanceStatus
+import com.example.data.model.LeaveRequest
+import com.example.data.model.LeaveStatus
+import com.example.data.model.LeaveType
+import com.example.data.model.Profile
+import com.example.ui.components.AttendanceStatusBadge
+import com.example.ui.components.BannerTone
+import com.example.ui.components.EmptyStateView
+import com.example.ui.components.InlineStatusBanner
+import com.example.ui.components.SectionHeader
+import com.example.ui.components.StatusPill
+import com.example.ui.components.SummaryStatCard
+import com.example.ui.theme.StatusError
+import com.example.ui.theme.StatusErrorContainer
+import com.example.ui.theme.StatusInfo
+import com.example.ui.theme.StatusInfoContainer
+import com.example.ui.theme.StatusSuccess
+import com.example.ui.theme.StatusSuccessContainer
+import com.example.ui.theme.StatusWarning
+import com.example.ui.theme.StatusWarningContainer
+import com.example.util.DateTimeHelper
+import com.example.util.LocationHelper
+import com.example.util.UiState
+import com.example.viewmodel.AdminSection
+import com.example.viewmodel.AdminUiState
+
+@Composable
+fun AdminDashboardScreen(
+  isAdmin: Boolean,
+  currentAdminId: String?,
+  uiState: AdminUiState,
+  onSelectSection: (AdminSection) -> Unit,
+  onSearchQueryChange: (String) -> Unit,
+  onRefresh: () -> Unit,
+  onShiftDate: (Int) -> Unit,
+  onUpdateRole: (targetUserId: String, newRole: String) -> Unit,
+  onSaveLocation: (existingId: String?, name: String, lat: String, lng: String, radius: String, isActive: Boolean) -> Unit,
+  onDeleteLocation: (locationId: String) -> Unit,
+  onReviewLeave: (requestId: String, newStatus: LeaveStatus) -> Unit,
+  onRequestPhotoUrl: (attendanceId: String, storedPath: String?) -> Unit,
+  onCaptureCurrentGps: suspend (LocationHelper) -> Result<Pair<Double, Double>>,
+  onClearActionState: () -> Unit,
+) {
+  if (!isAdmin) {
+    Box(
+      modifier = Modifier
+        .fillMaxSize()
+        .background(MaterialTheme.colorScheme.background)
+        .padding(24.dp),
+      contentAlignment = Alignment.Center,
+    ) {
+      EmptyStateView(
+        icon = Icons.Outlined.AdminPanelSettings,
+        title = "Akses Khusus Admin",
+        description = "Halaman ini hanya dapat diakses oleh akun dengan peran Administrator sekolah.",
+      )
+    }
+    return
+  }
+
+  val profilesById = remember(uiState.profiles) { uiState.profiles.associateBy { it.id } }
+
+  Box(
+    modifier = Modifier
+      .fillMaxSize()
+      .background(MaterialTheme.colorScheme.background),
+    contentAlignment = Alignment.TopCenter,
+  ) {
+    Column(
+      modifier = Modifier
+        .fillMaxSize()
+        .widthIn(max = 720.dp)
+        .statusBarsPadding(),
+    ) {
+      Column(
+        modifier = Modifier
+          .fillMaxWidth()
+          .padding(horizontal = 20.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+      ) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Column(modifier = Modifier.weight(1f)) {
+            Text(
+              text = "Dashboard Admin",
+              style = MaterialTheme.typography.headlineMedium,
+              color = MaterialTheme.colorScheme.onBackground,
+            )
+            Text(
+              text = "Pantau kehadiran, kelola guru & titik lokasi sekolah",
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
+          IconButton(
+            onClick = {
+              onClearActionState()
+              onRefresh()
+            },
+            modifier = Modifier.testTag("admin_refresh_button"),
+          ) {
+            if (uiState.isLoading) {
+              CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
+            } else {
+              Icon(
+                imageVector = Icons.Outlined.Refresh,
+                contentDescription = "Muat ulang data admin",
+              )
+            }
+          }
+        }
+
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          items(AdminSection.entries) { section ->
+            FilterChip(
+              selected = uiState.selectedSection == section,
+              onClick = { onSelectSection(section) },
+              label = { Text(section.label) },
+              modifier = Modifier.testTag("admin_tab_${section.name.lowercase()}"),
+            )
+          }
+        }
+
+        AnimatedVisibility(visible = !uiState.errorMessage.isNullOrBlank()) {
+          InlineStatusBanner(message = uiState.errorMessage.orEmpty(), tone = BannerTone.ERROR)
+        }
+
+        when (val action = uiState.actionState) {
+          is UiState.Success -> InlineStatusBanner(message = action.data, tone = BannerTone.SUCCESS)
+          is UiState.Error -> InlineStatusBanner(message = action.message, tone = BannerTone.ERROR)
+          else -> Unit
+        }
+      }
+
+      when (uiState.selectedSection) {
+        AdminSection.RINGKASAN -> AdminOverviewContent(
+          uiState = uiState,
+          profilesById = profilesById,
+          onOpenSection = onSelectSection,
+          onReviewLeave = onReviewLeave,
+        )
+        AdminSection.KEHADIRAN -> AdminDailyAttendanceContent(
+          uiState = uiState,
+          onShiftDate = onShiftDate,
+          onRequestPhotoUrl = onRequestPhotoUrl,
+        )
+        AdminSection.PEGAWAI -> AdminEmployeesTabContent(
+          currentAdminId = currentAdminId,
+          profiles = uiState.profiles,
+          searchQuery = uiState.searchQuery,
+          onSearchQueryChange = onSearchQueryChange,
+          onUpdateRole = onUpdateRole,
+        )
+        AdminSection.LOKASI -> AdminLocationsTabContent(
+          locations = uiState.officeLocations,
+          onSaveLocation = onSaveLocation,
+          onDeleteLocation = onDeleteLocation,
+          onCaptureCurrentGps = onCaptureCurrentGps,
+        )
+      }
+    }
+  }
+}
+
+@Composable
+private fun AdminOverviewContent(
+  uiState: AdminUiState,
+  profilesById: Map<String, Profile>,
+  onOpenSection: (AdminSection) -> Unit,
+  onReviewLeave: (String, LeaveStatus) -> Unit,
+) {
+  val stats = uiState.stats
+  LazyColumn(
+    modifier = Modifier.fillMaxSize(),
+    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
+    verticalArrangement = Arrangement.spacedBy(14.dp),
+  ) {
+    item {
+      SectionHeader(
+        title = "Statistik Kehadiran",
+        subtitle = DateTimeHelper.formatDisplayDate(uiState.selectedDate),
+      )
+    }
+
+    item {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+      ) {
+        SummaryStatCard(
+          label = "Total Pegawai",
+          value = stats.totalPegawai,
+          icon = Icons.Outlined.Group,
+          accentColor = MaterialTheme.colorScheme.primary,
+          containerColor = MaterialTheme.colorScheme.primaryContainer,
+          modifier = Modifier.weight(1f),
+        )
+        SummaryStatCard(
+          label = "Hadir Tepat",
+          value = stats.hadirHariIni,
+          icon = Icons.Outlined.CheckCircle,
+          accentColor = StatusSuccess,
+          containerColor = StatusSuccessContainer,
+          modifier = Modifier.weight(1f),
+        )
+      }
+    }
+
+    item {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+      ) {
+        SummaryStatCard(
+          label = "Terlambat",
+          value = stats.terlambatHariIni,
+          icon = Icons.Outlined.Schedule,
+          accentColor = StatusWarning,
+          containerColor = StatusWarningContainer,
+          modifier = Modifier.weight(1f),
+        )
+        SummaryStatCard(
+          label = "Belum Absen",
+          value = stats.belumAbsenHariIni,
+          icon = Icons.Outlined.HourglassEmpty,
+          accentColor = StatusError,
+          containerColor = StatusErrorContainer,
+          modifier = Modifier.weight(1f),
+        )
+      }
+    }
+
+    item {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+      ) {
+        SummaryStatCard(
+          label = "Wajah Terdaftar",
+          value = stats.wajahTerdaftar,
+          icon = Icons.Outlined.Face,
+          accentColor = StatusInfo,
+          containerColor = StatusInfoContainer,
+          modifier = Modifier.weight(1f),
+        )
+        SummaryStatCard(
+          label = "Izin Menunggu",
+          value = stats.pengajuanPending,
+          icon = Icons.Outlined.EventNote,
+          accentColor = StatusWarning,
+          containerColor = StatusWarningContainer,
+          modifier = Modifier.weight(1f),
+        )
+      }
+    }
+
+    item {
+      SectionHeader(
+        title = "Pengajuan Izin Menunggu (${uiState.pendingLeaves.size})",
+        trailing = {
+          OutlinedButton(
+            onClick = { onOpenSection(AdminSection.KEHADIRAN) },
+            shape = RoundedCornerShape(10.dp),
+            modifier = Modifier.height(48.dp),
+          ) {
+            Text("Lihat Absensi")
+          }
+        },
+      )
+    }
+
+    if (uiState.pendingLeaves.isEmpty()) {
+      item {
+        EmptyStateView(
+          icon = Icons.Outlined.CheckCircle,
+          title = "Tidak Ada Pengajuan Pending",
+          description = "Semua permohonan izin, sakit, dan cuti telah diproses.",
+        )
+      }
+    } else {
+      items(uiState.pendingLeaves, key = { it.id }) { leave ->
+        PendingLeaveApprovalCard(
+          leave = leave,
+          employeeName = profilesById[leave.userId]?.fullName ?: "Pegawai",
+          onApprove = { onReviewLeave(leave.id, LeaveStatus.APPROVED) },
+          onReject = { onReviewLeave(leave.id, LeaveStatus.REJECTED) },
+        )
+      }
+    }
+
+    item { Spacer(modifier = Modifier.height(12.dp)) }
+  }
+}
+
+@Composable
+private fun PendingLeaveApprovalCard(
+  leave: LeaveRequest,
+  employeeName: String,
+  onApprove: () -> Unit,
+  onReject: () -> Unit,
+) {
+  Card(
+    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+    shape = RoundedCornerShape(16.dp),
+    modifier = Modifier.fillMaxWidth(),
+  ) {
+    Column(
+      modifier = Modifier.padding(16.dp),
+      verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Text(
+          text = employeeName,
+          style = MaterialTheme.typography.titleSmall,
+          fontWeight = FontWeight.SemiBold,
+        )
+        StatusPill(
+          label = LeaveType.fromDbValue(leave.leaveType).label,
+          background = StatusInfoContainer,
+          foreground = StatusInfo,
+        )
+      }
+      Text(
+        text = "${DateTimeHelper.formatDisplayDate(leave.startDate)} — ${DateTimeHelper.formatDisplayDate(leave.endDate)}",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+      Text(
+        text = leave.reason,
+        style = MaterialTheme.typography.bodyMedium,
+      )
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        Button(
+          onClick = onApprove,
+          shape = RoundedCornerShape(12.dp),
+          modifier = Modifier
+            .weight(1f)
+            .height(48.dp)
+            .testTag("admin_approve_leave_${leave.id}"),
+        ) {
+          Icon(Icons.Outlined.Check, contentDescription = null, modifier = Modifier.size(16.dp))
+          Spacer(modifier = Modifier.width(6.dp))
+          Text("Setujui")
+        }
+        OutlinedButton(
+          onClick = onReject,
+          shape = RoundedCornerShape(12.dp),
+          modifier = Modifier
+            .weight(1f)
+            .height(48.dp)
+            .testTag("admin_reject_leave_${leave.id}"),
+        ) {
+          Icon(Icons.Outlined.Close, contentDescription = null, modifier = Modifier.size(16.dp))
+          Spacer(modifier = Modifier.width(6.dp))
+          Text("Tolak")
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun AdminDailyAttendanceContent(
+  uiState: AdminUiState,
+  onShiftDate: (Int) -> Unit,
+  onRequestPhotoUrl: (String, String?) -> Unit,
+) {
+  val attendanceByUser = remember(uiState.attendances) {
+    uiState.attendances.associateBy { it.userId }
+  }
+
+  Column(modifier = Modifier.fillMaxSize()) {
+    Surface(
+      color = MaterialTheme.colorScheme.surface,
+      shape = RoundedCornerShape(16.dp),
+      tonalElevation = 1.dp,
+      modifier = Modifier
+        .fillMaxWidth()
+        .padding(horizontal = 20.dp, vertical = 6.dp),
+    ) {
+      Row(
+        modifier = Modifier
+          .fillMaxWidth()
+          .padding(horizontal = 6.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        IconButton(
+          onClick = { onShiftDate(-1) },
+          modifier = Modifier.testTag("admin_prev_day_button"),
+        ) {
+          Icon(Icons.AutoMirrored.Outlined.KeyboardArrowLeft, contentDescription = "Hari sebelumnya")
+        }
+        Text(
+          text = DateTimeHelper.formatDisplayDate(uiState.selectedDate),
+          style = MaterialTheme.typography.titleSmall,
+          fontWeight = FontWeight.SemiBold,
+        )
+        IconButton(
+          onClick = { onShiftDate(1) },
+          modifier = Modifier.testTag("admin_next_day_button"),
+        ) {
+          Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = "Hari berikutnya")
+        }
+      }
+    }
+
+    if (uiState.profiles.isEmpty()) {
+      EmptyStateView(
+        icon = Icons.Outlined.Group,
+        title = "Belum Ada Pegawai",
+        description = "Data kehadiran guru dan tenaga kependidikan akan tampil setelah pegawai mendaftar.",
+      )
+    } else {
+      LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+      ) {
+        items(uiState.profiles, key = { it.id }) { profile ->
+          val record = attendanceByUser[profile.id]
+          AdminEmployeeAttendanceRow(
+            profile = profile,
+            attendance = record,
+            signedPhotoUrl = record?.let { uiState.signedPhotoUrls[it.id] },
+            onRequestPhotoUrl = {
+              if (record != null) onRequestPhotoUrl(record.id, record.photoUrl)
+            },
+          )
+        }
+        item { Spacer(modifier = Modifier.height(12.dp)) }
+      }
+    }
+  }
+}
+
+@Composable
+private fun AdminEmployeeAttendanceRow(
+  profile: Profile,
+  attendance: Attendance?,
+  signedPhotoUrl: String?,
+  onRequestPhotoUrl: () -> Unit,
+) {
+  var expanded by remember { mutableStateOf(false) }
+
+  LaunchedEffect(expanded) {
+    if (expanded && attendance?.photoUrl != null) {
+      onRequestPhotoUrl()
+    }
+  }
+
+  Card(
+    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+    shape = RoundedCornerShape(16.dp),
+    modifier = Modifier
+      .fillMaxWidth()
+      .clickable(enabled = attendance != null) { expanded = !expanded },
+  ) {
+    Column(
+      modifier = Modifier.padding(14.dp),
+      verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Column(modifier = Modifier.weight(1f)) {
+          Text(
+            text = profile.fullName.ifBlank { "Tanpa Nama" },
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+          )
+          Text(
+            text = "${profile.department}${profile.nip?.takeIf { it.isNotBlank() }?.let { " • NIP $it" }.orEmpty()}",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
+        if (attendance != null) {
+          AttendanceStatusBadge(status = AttendanceStatus.fromDbValue(attendance.status))
+        } else {
+          StatusPill(
+            label = "Belum Absen",
+            background = StatusErrorContainer,
+            foreground = StatusError,
+          )
+        }
+      }
+
+      if (attendance != null) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(16.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Text(
+            text = "Masuk: ${DateTimeHelper.formatDisplayTime(attendance.clockInTime)}",
+            style = MaterialTheme.typography.bodySmall,
+          )
+          Text(
+            text = "Pulang: ${DateTimeHelper.formatDisplayTime(attendance.clockOutTime)}",
+            style = MaterialTheme.typography.bodySmall,
+          )
+          attendance.similarityScore?.let { score ->
+            val pct = (score * 100.0).coerceIn(0.0, 100.0).toInt()
+            Row(verticalAlignment = Alignment.CenterVertically) {
+              Icon(
+                imageVector = Icons.Outlined.VerifiedUser,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(14.dp),
+              )
+              Spacer(modifier = Modifier.width(3.dp))
+              Text(text = "$pct%", style = MaterialTheme.typography.bodySmall)
+            }
+          }
+        }
+
+        if (expanded && !attendance.photoUrl.isNullOrBlank()) {
+          if (signedPhotoUrl != null) {
+            AsyncImage(
+              model = signedPhotoUrl,
+              contentDescription = "Foto bukti absensi ${profile.fullName}",
+              contentScale = ContentScale.Crop,
+              modifier = Modifier
+                .fillMaxWidth()
+                .height(190.dp)
+                .clip(RoundedCornerShape(12.dp)),
+            )
+          } else {
+            Box(
+              modifier = Modifier
+                .fillMaxWidth()
+                .height(80.dp),
+              contentAlignment = Alignment.Center,
+            ) { CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(22.dp)) }
+          }
+        }
+      }
+    }
+  }
+}

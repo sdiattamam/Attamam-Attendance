@@ -1,0 +1,6 @@
+{
+  "name": "Attamam Attendance",
+  "description": "Absensi digital SD Islam At-Tamam berbasis pengenalan wajah dan validasi lokasi GPS dengan backend Supabase.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
