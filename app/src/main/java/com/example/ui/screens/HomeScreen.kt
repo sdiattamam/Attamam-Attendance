@@ -1,5 +1,9 @@
 package com.example.ui.screens
 
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -31,6 +35,7 @@ import androidx.compose.material.icons.outlined.EventNote
 import androidx.compose.material.icons.outlined.Face
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.LocationOn
+import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.Button
@@ -44,21 +49,34 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.R
+import com.example.data.local.AttendanceReminderConfig
+import com.example.data.local.ClockOutReminderTrigger
 import com.example.data.model.AttendanceStatus
 import com.example.data.model.Profile
 import com.example.data.model.ScheduleWindowStatus
+import com.example.notifications.AttendanceReminderScheduler
 import com.example.ui.components.AttendanceStatusBadge
 import com.example.ui.components.BannerTone
 import com.example.ui.components.EmeraldGeometricBanner
@@ -81,17 +99,44 @@ fun HomeScreen(
   profile: Profile?,
   userEmail: String?,
   uiState: AttendanceUiState,
+  reminderConfig: AttendanceReminderConfig = AttendanceReminderConfig(),
   onRefresh: () -> Unit,
   onClockInClick: () -> Unit,
   onClockOutClick: () -> Unit,
   onEnrollFaceClick: () -> Unit,
   onNavigateHistory: () -> Unit,
   onNavigateLeave: () -> Unit,
+  onNavigateNotifications: () -> Unit = {},
+  onDismissNotificationBanner: () -> Unit = {},
 ) {
+  val context = LocalContext.current
+  val lifecycleOwner = LocalLifecycleOwner.current
+  var hasNotificationPermission by remember {
+    mutableStateOf(AttendanceReminderScheduler.hasNotificationPermission(context))
+  }
+  DisposableEffect(lifecycleOwner) {
+    val observer = LifecycleEventObserver { _, event ->
+      if (event == Lifecycle.Event.ON_RESUME) {
+        hasNotificationPermission = AttendanceReminderScheduler.hasNotificationPermission(context)
+      }
+    }
+    lifecycleOwner.lifecycle.addObserver(observer)
+    onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+  }
+  val notificationPermissionLauncher = rememberLauncherForActivityResult(
+    contract = ActivityResultContracts.RequestPermission(),
+  ) {
+    hasNotificationPermission = AttendanceReminderScheduler.hasNotificationPermission(context)
+  }
+
   val today = uiState.todayAttendance
   val hasClockedIn = today?.clockInTime != null
   val hasClockedOut = today?.clockOutTime != null
   val schedule = uiState.workSchedule
+  val clockOutReminderTime = when (reminderConfig.clockOutTrigger) {
+    ClockOutReminderTrigger.WORK_END -> schedule.workEndTime
+    ClockOutReminderTrigger.CLOCK_OUT_OPEN -> schedule.clockOutOpenTime
+  }
   val nowMinutes = DateTimeHelper.currentMinutesOfDayWib()
   val clockInWindow = schedule.clockInWindowStatus(nowMinutes)
   val clockOutWindow = schedule.clockOutWindowStatus(nowMinutes)
@@ -178,6 +223,71 @@ fun HomeScreen(
           message = uiState.dashboardError.orEmpty(),
           tone = BannerTone.ERROR,
         )
+      }
+
+      AnimatedVisibility(
+        visible = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+          reminderConfig.remindersEnabled &&
+          !hasNotificationPermission &&
+          !reminderConfig.bannerDismissed
+      ) {
+        Card(
+          colors = CardDefaults.cardColors(containerColor = StatusInfoContainer),
+          shape = RoundedCornerShape(18.dp),
+          modifier = Modifier
+            .fillMaxWidth()
+            .testTag("home_notification_prompt_card"),
+        ) {
+          Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+              Icon(
+                imageVector = Icons.Outlined.NotificationsActive,
+                contentDescription = null,
+                tint = StatusInfo,
+                modifier = Modifier.size(22.dp),
+              )
+              Spacer(modifier = Modifier.width(10.dp))
+              Column(modifier = Modifier.weight(1f)) {
+                Text(
+                  text = "Aktifkan Pengingat Absen",
+                  style = MaterialTheme.typography.titleSmall,
+                  fontWeight = FontWeight.SemiBold,
+                  color = StatusInfo,
+                )
+                Text(
+                  text = "Terima notifikasi setiap jam masuk (${schedule.clockInOpenTime}) & pulang ($clockOutReminderTime WIB).",
+                  style = MaterialTheme.typography.bodySmall,
+                  color = StatusInfo.copy(alpha = 0.9f),
+                )
+              }
+            }
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.End,
+            ) {
+              TextButton(
+                onClick = onDismissNotificationBanner,
+                modifier = Modifier.testTag("home_notification_dismiss_button"),
+              ) {
+                Text("Nanti")
+              }
+              Spacer(modifier = Modifier.width(6.dp))
+              Button(
+                onClick = {
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                  }
+                },
+                modifier = Modifier.testTag("home_notification_allow_button"),
+              ) {
+                Text("Aktifkan")
+              }
+            }
+          }
+        }
       }
 
       AnimatedVisibility(visible = profile != null && !profile.hasFaceEnrolled) {
@@ -442,6 +552,17 @@ fun HomeScreen(
           subtitle = "Kirim permohonan izin, sakit, atau cuti mengajar",
           onClick = onNavigateLeave,
           tag = "home_quick_leave_tile",
+        )
+        QuickActionTile(
+          icon = Icons.Outlined.NotificationsActive,
+          title = "Pengingat Notifikasi",
+          subtitle = if (reminderConfig.remindersEnabled) {
+            "Aktif • Masuk ${schedule.clockInOpenTime} • Pulang $clockOutReminderTime WIB"
+          } else {
+            "Nonaktif • Ketuk untuk mengatur pengingat absen"
+          },
+          onClick = onNavigateNotifications,
+          tag = "home_quick_notifications_tile",
         )
       }
 

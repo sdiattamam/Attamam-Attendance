@@ -46,6 +46,7 @@ import com.example.ui.screens.HistoryScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.LeaveRequestScreen
 import com.example.ui.screens.LoginScreen
+import com.example.ui.screens.NotificationSettingsScreen
 import com.example.ui.screens.ProfileScreen
 import com.example.ui.screens.RegisterEnrollmentScreen
 import com.example.viewmodel.AdminViewModel
@@ -54,6 +55,7 @@ import com.example.viewmodel.AuthViewModel
 import com.example.viewmodel.HistoryViewModel
 import com.example.viewmodel.LeaveViewModel
 import com.example.viewmodel.ProfileViewModel
+import com.example.viewmodel.ReminderViewModel
 import com.example.viewmodel.ThemeViewModel
 import kotlinx.serialization.Serializable
 
@@ -66,6 +68,7 @@ import kotlinx.serialization.Serializable
 @Serializable data object RouteAdmin
 @Serializable data object RouteProfile
 @Serializable data object RouteAppearance
+@Serializable data object RouteNotifications
 
 private data class BottomNavTab(
   val route: Any,
@@ -99,9 +102,11 @@ fun AttamamAppRoot(
   leaveViewModel: LeaveViewModel = viewModel(),
   profileViewModel: ProfileViewModel = viewModel(),
   adminViewModel: AdminViewModel = viewModel(),
+  reminderViewModel: ReminderViewModel = viewModel(),
 ) {
   val navController = rememberNavController()
   val appearance by themeViewModel.appearance.collectAsStateWithLifecycle()
+  val reminderConfig by reminderViewModel.config.collectAsStateWithLifecycle()
   val authState by authViewModel.uiState.collectAsStateWithLifecycle()
   val attendanceState by attendanceViewModel.uiState.collectAsStateWithLifecycle()
   val historyState by historyViewModel.uiState.collectAsStateWithLifecycle()
@@ -151,6 +156,20 @@ fun AttamamAppRoot(
         leaveViewModel.loadRequests(uid, isAdmin = isAdmin)
       }
     }
+  }
+
+  LaunchedEffect(
+    reminderConfig,
+    attendanceState.workSchedule,
+    attendanceState.todayAttendance,
+    appearance.schoolName,
+  ) {
+    reminderViewModel.syncSchedule(
+      schedule = attendanceState.workSchedule,
+      schoolName = appearance.schoolName,
+      hasClockedInToday = attendanceState.todayAttendance?.clockInTime != null,
+      hasClockedOutToday = attendanceState.todayAttendance?.clockOutTime != null,
+    )
   }
 
   LaunchedEffect(authState.isInitializing, authState.isAuthenticated, currentDestination) {
@@ -271,6 +290,7 @@ fun AttamamAppRoot(
           profile = authState.profile,
           userEmail = authState.userEmail,
           uiState = attendanceState,
+          reminderConfig = reminderConfig,
           onRefresh = {
             authState.userId?.let { uid ->
               attendanceViewModel.loadDashboard(uid)
@@ -299,6 +319,12 @@ fun AttamamAppRoot(
               launchSingleTop = true
               restoreState = true
             }
+          },
+          onNavigateNotifications = {
+            navController.navigate(RouteNotifications)
+          },
+          onDismissNotificationBanner = {
+            reminderViewModel.dismissHomeBanner()
           },
         )
       }
@@ -477,10 +503,14 @@ fun AttamamAppRoot(
           onEnrollOrUpdateFace = {
             navController.navigate(RouteCamera(mode = CameraMode.ENROLL.routeArg))
           },
+          onOpenNotificationSettings = {
+            navController.navigate(RouteNotifications)
+          },
           onOpenAppearanceSettings = {
             navController.navigate(RouteAppearance)
           },
           onSignOut = {
+            reminderViewModel.clearAttendanceFlags()
             authViewModel.signOut()
             navController.navigate(RouteLogin) {
               popUpTo(0) { inclusive = true }
@@ -505,6 +535,21 @@ fun AttamamAppRoot(
             themeViewModel.saveAppIdentity(displayName, schoolName, subtitle)
           },
           onResetDefaults = { themeViewModel.resetToDefaults() },
+          onBack = { navController.popBackStack() },
+        )
+      }
+
+      composable<RouteNotifications> {
+        NotificationSettingsScreen(
+          config = reminderConfig,
+          workSchedule = attendanceState.workSchedule,
+          onRemindersEnabledChange = { reminderViewModel.setRemindersEnabled(it) },
+          onClockInEnabledChange = { reminderViewModel.setClockInReminderEnabled(it) },
+          onClockOutEnabledChange = { reminderViewModel.setClockOutReminderEnabled(it) },
+          onClockOutTriggerChange = { reminderViewModel.setClockOutTrigger(it) },
+          onDayModeChange = { reminderViewModel.setDayMode(it) },
+          onSkipRecordedChange = { reminderViewModel.setSkipIfAlreadyRecorded(it) },
+          onSendTestNotification = { type -> reminderViewModel.sendTestNotification(type) },
           onBack = { navController.popBackStack() },
         )
       }

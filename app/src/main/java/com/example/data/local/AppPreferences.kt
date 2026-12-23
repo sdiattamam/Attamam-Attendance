@@ -3,6 +3,7 @@ package com.example.data.local
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -45,6 +46,27 @@ enum class AppFontScale(val label: String, val multiplier: Float) {
   LARGE("Besar", 1.10f),
 }
 
+enum class ReminderDayMode(val label: String) {
+  EVERY_DAY("Setiap Hari"),
+  MON_TO_SAT("Senin–Sabtu"),
+  MON_TO_FRI("Senin–Jumat"),
+}
+
+enum class ClockOutReminderTrigger(val label: String) {
+  WORK_END("Jam Pulang Kerja"),
+  CLOCK_OUT_OPEN("Saat Absen Dibuka"),
+}
+
+data class AttendanceReminderConfig(
+  val remindersEnabled: Boolean = true,
+  val clockInReminderEnabled: Boolean = true,
+  val clockOutReminderEnabled: Boolean = true,
+  val clockOutTrigger: ClockOutReminderTrigger = ClockOutReminderTrigger.WORK_END,
+  val dayMode: ReminderDayMode = ReminderDayMode.EVERY_DAY,
+  val skipIfAlreadyRecorded: Boolean = true,
+  val bannerDismissed: Boolean = false,
+)
+
 data class AppAppearanceConfig(
   val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
   val colorPreset: AppColorPreset = AppColorPreset.EMERALD,
@@ -71,6 +93,14 @@ class AppPreferencesRepository(private val context: Context) {
     val APP_DISPLAY_NAME = stringPreferencesKey("app_display_name")
     val SCHOOL_NAME = stringPreferencesKey("school_name")
     val APP_SUBTITLE = stringPreferencesKey("app_subtitle")
+
+    val REMINDERS_ENABLED = booleanPreferencesKey("reminders_enabled")
+    val REMINDER_CLOCK_IN_ENABLED = booleanPreferencesKey("reminder_clock_in_enabled")
+    val REMINDER_CLOCK_OUT_ENABLED = booleanPreferencesKey("reminder_clock_out_enabled")
+    val REMINDER_CLOCK_OUT_TRIGGER = stringPreferencesKey("reminder_clock_out_trigger")
+    val REMINDER_DAY_MODE = stringPreferencesKey("reminder_day_mode")
+    val REMINDER_SKIP_RECORDED = booleanPreferencesKey("reminder_skip_recorded")
+    val REMINDER_BANNER_DISMISSED = booleanPreferencesKey("reminder_banner_dismissed")
   }
 
   val appearanceFlow: Flow<AppAppearanceConfig> = context.appearanceDataStore.data
@@ -101,6 +131,27 @@ class AppPreferencesRepository(private val context: Context) {
       )
     }
 
+  val reminderConfigFlow: Flow<AttendanceReminderConfig> = context.appearanceDataStore.data
+    .catch { e ->
+      if (e is IOException) emit(androidx.datastore.preferences.core.emptyPreferences())
+      else throw e
+    }
+    .map { prefs ->
+      AttendanceReminderConfig(
+        remindersEnabled = prefs[Keys.REMINDERS_ENABLED] ?: true,
+        clockInReminderEnabled = prefs[Keys.REMINDER_CLOCK_IN_ENABLED] ?: true,
+        clockOutReminderEnabled = prefs[Keys.REMINDER_CLOCK_OUT_ENABLED] ?: true,
+        clockOutTrigger = prefs[Keys.REMINDER_CLOCK_OUT_TRIGGER]
+          ?.let { runCatching { ClockOutReminderTrigger.valueOf(it) }.getOrNull() }
+          ?: ClockOutReminderTrigger.WORK_END,
+        dayMode = prefs[Keys.REMINDER_DAY_MODE]
+          ?.let { runCatching { ReminderDayMode.valueOf(it) }.getOrNull() }
+          ?: ReminderDayMode.EVERY_DAY,
+        skipIfAlreadyRecorded = prefs[Keys.REMINDER_SKIP_RECORDED] ?: true,
+        bannerDismissed = prefs[Keys.REMINDER_BANNER_DISMISSED] ?: false,
+      )
+    }
+
   suspend fun updateThemeMode(mode: AppThemeMode) {
     context.appearanceDataStore.edit { it[Keys.THEME_MODE] = mode.name }
   }
@@ -127,6 +178,34 @@ class AppPreferencesRepository(private val context: Context) {
       prefs[Keys.SCHOOL_NAME] = schoolName.trim().ifBlank { AppAppearanceConfig.DEFAULT_SCHOOL_NAME }
       prefs[Keys.APP_SUBTITLE] = subtitle.trim().ifBlank { AppAppearanceConfig.DEFAULT_APP_SUBTITLE }
     }
+  }
+
+  suspend fun updateRemindersEnabled(enabled: Boolean) {
+    context.appearanceDataStore.edit { it[Keys.REMINDERS_ENABLED] = enabled }
+  }
+
+  suspend fun updateClockInReminderEnabled(enabled: Boolean) {
+    context.appearanceDataStore.edit { it[Keys.REMINDER_CLOCK_IN_ENABLED] = enabled }
+  }
+
+  suspend fun updateClockOutReminderEnabled(enabled: Boolean) {
+    context.appearanceDataStore.edit { it[Keys.REMINDER_CLOCK_OUT_ENABLED] = enabled }
+  }
+
+  suspend fun updateClockOutTrigger(trigger: ClockOutReminderTrigger) {
+    context.appearanceDataStore.edit { it[Keys.REMINDER_CLOCK_OUT_TRIGGER] = trigger.name }
+  }
+
+  suspend fun updateReminderDayMode(mode: ReminderDayMode) {
+    context.appearanceDataStore.edit { it[Keys.REMINDER_DAY_MODE] = mode.name }
+  }
+
+  suspend fun updateSkipIfAlreadyRecorded(skip: Boolean) {
+    context.appearanceDataStore.edit { it[Keys.REMINDER_SKIP_RECORDED] = skip }
+  }
+
+  suspend fun updateReminderBannerDismissed(dismissed: Boolean) {
+    context.appearanceDataStore.edit { it[Keys.REMINDER_BANNER_DISMISSED] = dismissed }
   }
 
   suspend fun resetAll() {

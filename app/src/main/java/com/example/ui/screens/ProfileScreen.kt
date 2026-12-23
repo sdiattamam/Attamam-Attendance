@@ -25,6 +25,7 @@ import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Email
 import androidx.compose.material.icons.outlined.Face
+import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Shield
@@ -77,6 +78,7 @@ fun ProfileScreen(
   uiState: ProfileUiState,
   onUpdateProfile: (fullName: String, nip: String?, department: String) -> Unit,
   onEnrollOrUpdateFace: () -> Unit,
+  onOpenNotificationSettings: () -> Unit,
   onOpenAppearanceSettings: () -> Unit,
   onSignOut: () -> Unit,
   onClearMessage: () -> Unit,
@@ -350,6 +352,19 @@ fun ProfileScreen(
             )
           }
         }
+      }
+
+      OutlinedButton(
+        onClick = onOpenNotificationSettings,
+        shape = RoundedCornerShape(14.dp),
+        modifier = Modifier
+          .fillMaxWidth()
+          .height(50.dp)
+          .testTag("profile_notifications_button"),
+      ) {
+        Icon(Icons.Outlined.NotificationsActive, contentDescription = null, modifier = Modifier.size(18.dp))
+        Spacer(modifier = Modifier.width(8.dp))
+        Text("Pengingat Notifikasi Absen", fontWeight = FontWeight.SemiBold)
       }
 
       OutlinedButton(
