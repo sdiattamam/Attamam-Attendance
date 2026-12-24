@@ -30,17 +30,20 @@ class AttendanceRepository {
       .decodeSingleOrNull<OfficeLocation>()
   }
 
-  suspend fun getActiveWorkSchedule(): WorkSchedule {
+  suspend fun fetchActiveWorkSchedule(): Result<WorkSchedule> = runCatching {
     val client = SupabaseProvider.requireClient()
-    return runCatching {
-      client.postgrest
-        .from(SupabaseProvider.TABLE_WORK_SCHEDULES)
-        .select {
-          limit(1)
-        }
-        .decodeSingleOrNull<WorkSchedule>()
-    }.getOrNull() ?: WorkSchedule.DEFAULT
+    client.postgrest
+      .from(SupabaseProvider.TABLE_WORK_SCHEDULES)
+      .select {
+        order(column = "updated_at", order = Order.DESCENDING)
+        limit(1)
+      }
+      .decodeList<WorkSchedule>()
+      .firstOrNull() ?: WorkSchedule.DEFAULT
   }
+
+  suspend fun getActiveWorkSchedule(): WorkSchedule =
+    fetchActiveWorkSchedule().getOrDefault(WorkSchedule.DEFAULT)
 
   suspend fun getTodayAttendance(userId: String): Attendance? {
     val client = SupabaseProvider.requireClient()
@@ -145,12 +148,13 @@ class AttendanceRepository {
   ): Attendance {
     val client = SupabaseProvider.requireClient()
     val nowMinutes = DateTimeHelper.currentMinutesOfDayWib()
+    val nowFormatted = DateTimeHelper.formatMinutesHhMm(nowMinutes)
     when (schedule.clockInWindowStatus(nowMinutes)) {
       ScheduleWindowStatus.BEFORE_OPEN -> throw IllegalStateException(
-        "Absen masuk belum dibuka. Jadwal dibuka pukul ${schedule.clockInOpenTime}–${schedule.clockInCloseTime} WIB."
+        "Absen masuk belum dibuka (sekarang $nowFormatted WIB). Jadwal dibuka pukul ${schedule.displayClockInOpen}–${schedule.displayClockInClose} WIB."
       )
       ScheduleWindowStatus.AFTER_CLOSE -> throw IllegalStateException(
-        "Absen masuk sudah ditutup (batas akhir pukul ${schedule.clockInCloseTime} WIB)."
+        "Absen masuk sudah ditutup (sekarang $nowFormatted WIB, batas akhir pukul ${schedule.displayClockInClose} WIB)."
       )
       ScheduleWindowStatus.OPEN -> Unit
     }
@@ -199,12 +203,13 @@ class AttendanceRepository {
   ): Attendance {
     val client = SupabaseProvider.requireClient()
     val nowMinutes = DateTimeHelper.currentMinutesOfDayWib()
+    val nowFormatted = DateTimeHelper.formatMinutesHhMm(nowMinutes)
     when (schedule.clockOutWindowStatus(nowMinutes)) {
       ScheduleWindowStatus.BEFORE_OPEN -> throw IllegalStateException(
-        "Absen pulang belum dibuka. Jadwal dibuka pukul ${schedule.clockOutOpenTime}–${schedule.clockOutCloseTime} WIB."
+        "Absen pulang belum dibuka (sekarang $nowFormatted WIB). Jadwal dibuka pukul ${schedule.displayClockOutOpen}–${schedule.displayClockOutClose} WIB."
       )
       ScheduleWindowStatus.AFTER_CLOSE -> throw IllegalStateException(
-        "Absen pulang sudah ditutup (batas akhir pukul ${schedule.clockOutCloseTime} WIB)."
+        "Absen pulang sudah ditutup (sekarang $nowFormatted WIB, batas akhir pukul ${schedule.displayClockOutClose} WIB)."
       )
       ScheduleWindowStatus.OPEN -> Unit
     }

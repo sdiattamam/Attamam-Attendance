@@ -3,6 +3,8 @@ package com.example
 import com.example.data.model.AttendanceStatus
 import com.example.data.model.LeaveStatus
 import com.example.data.model.LeaveType
+import com.example.data.model.ScheduleWindowStatus
+import com.example.data.model.WorkSchedule
 import com.example.util.DateTimeHelper
 import com.example.util.FaceEmbeddingHelper
 import com.example.util.LocationHelper
@@ -93,5 +95,58 @@ class AttendanceLogicTest {
     assertEquals(AttendanceStatus.HADIR, AttendanceStatus.fromDbValue("unknown"))
     assertEquals(LeaveType.SAKIT, LeaveType.fromDbValue("sakit"))
     assertEquals(LeaveStatus.APPROVED, LeaveStatus.fromDbValue("approved"))
+  }
+
+  @Test
+  fun workSchedule_defaultClockInWindow_opensAndClosesOnExactBoundaries() {
+    val schedule = WorkSchedule(
+      clockInOpenTime = "06:00",
+      clockInCloseTime = "09:00",
+      workStartTime = "07:00",
+      lateToleranceMinutes = 15,
+      workEndTime = "14:00",
+      clockOutOpenTime = "13:00",
+      clockOutCloseTime = "18:00",
+    )
+    assertEquals(ScheduleWindowStatus.BEFORE_OPEN, schedule.clockInWindowStatus(5 * 60 + 59))
+    assertEquals(ScheduleWindowStatus.OPEN, schedule.clockInWindowStatus(6 * 60))
+    assertEquals(ScheduleWindowStatus.OPEN, schedule.clockInWindowStatus(7 * 60))
+    assertEquals(ScheduleWindowStatus.OPEN, schedule.clockInWindowStatus(9 * 60))
+    assertEquals(ScheduleWindowStatus.AFTER_CLOSE, schedule.clockInWindowStatus(9 * 60 + 1))
+
+    assertFalse(schedule.isLateAt(7 * 60 + 15))
+    assertTrue(schedule.isLateAt(7 * 60 + 16))
+  }
+
+  @Test
+  fun workSchedule_updatedSchedule_changesOpenWindowImmediately() {
+    val shifted = WorkSchedule(
+      clockInOpenTime = "18:00:00",
+      clockInCloseTime = "20:00:00",
+      workStartTime = "18:30:00",
+      lateToleranceMinutes = 10,
+      workEndTime = "22:00:00",
+      clockOutOpenTime = "21:30:00",
+      clockOutCloseTime = "23:30:00",
+    )
+    assertEquals("18:00", shifted.displayClockInOpen)
+    assertEquals("20:00", shifted.displayClockInClose)
+    assertEquals("18:30", shifted.displayWorkStart)
+    assertEquals("18:40", shifted.lateCutoffFormatted)
+    assertEquals(ScheduleWindowStatus.OPEN, shifted.clockInWindowStatus(18 * 60 + 45))
+    assertEquals(ScheduleWindowStatus.BEFORE_OPEN, shifted.clockInWindowStatus(7 * 60))
+  }
+
+  @Test
+  fun workSchedule_crossMidnightWindow_staysOpenAcrossMidnight() {
+    val overnight = WorkSchedule(
+      clockInOpenTime = "22:00",
+      clockInCloseTime = "02:00",
+      clockOutOpenTime = "06:00",
+      clockOutCloseTime = "08:00",
+    )
+    assertEquals(ScheduleWindowStatus.OPEN, overnight.clockInWindowStatus(23 * 60))
+    assertEquals(ScheduleWindowStatus.OPEN, overnight.clockInWindowStatus(1 * 60))
+    assertEquals(ScheduleWindowStatus.BEFORE_OPEN, overnight.clockInWindowStatus(12 * 60))
   }
 }

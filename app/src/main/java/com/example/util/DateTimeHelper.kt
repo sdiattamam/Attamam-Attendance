@@ -193,6 +193,30 @@ object DateTimeHelper {
     return String.format(Locale.US, "%02d:%02d", clamped / 60, clamped % 60)
   }
 
+  fun normalizeHhMm(raw: String?, fallback: String): String {
+    val minutes = parseHhMmToMinutes(raw) ?: return fallback
+    return formatMinutesHhMm(minutes)
+  }
+
+  fun isDeviceTimeZoneDifferentFromWib(timestamp: Date = Date()): Boolean {
+    val deviceTz = TimeZone.getDefault()
+    return deviceTz.getOffset(timestamp.time) != wibTimeZone.getOffset(timestamp.time)
+  }
+
+  fun deviceTimeZoneOffsetLabel(timestamp: Date = Date()): String {
+    val offsetMs = TimeZone.getDefault().getOffset(timestamp.time)
+    val totalMinutes = offsetMs / 60_000
+    val sign = if (totalMinutes >= 0) "+" else "-"
+    val absMinutes = kotlin.math.abs(totalMinutes)
+    val hours = absMinutes / 60
+    val minutes = absMinutes % 60
+    return if (minutes == 0) {
+      "UTC$sign$hours"
+    } else {
+      String.format(Locale.US, "UTC%s%d:%02d", sign, hours, minutes)
+    }
+  }
+
   fun clockInMinutesWib(isoTimestamp: String?): Int? {
     val date = parseIsoTimestamp(isoTimestamp) ?: return null
     val calendar = Calendar.getInstance(wibTimeZone).apply { time = date }

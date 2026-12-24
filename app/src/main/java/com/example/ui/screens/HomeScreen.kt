@@ -52,10 +52,13 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -117,10 +120,30 @@ fun HomeScreen(
   var hasNotificationPermission by remember {
     mutableStateOf(AttendanceReminderScheduler.hasNotificationPermission(context))
   }
+  var nowMinutes by remember { mutableIntStateOf(DateTimeHelper.currentMinutesOfDayWib()) }
+  var todayIso by remember { mutableStateOf(DateTimeHelper.todayIsoDate()) }
+  var hasResumedOnce by remember { mutableStateOf(false) }
+
+  // Perbarui jam aktif secara berkala agar tombol absen otomatis terbuka/tertutup tepat saat waktunya
+  LaunchedEffect(Unit) {
+    while (true) {
+      delay(10_000L)
+      nowMinutes = DateTimeHelper.currentMinutesOfDayWib()
+      todayIso = DateTimeHelper.todayIsoDate()
+    }
+  }
+
   DisposableEffect(lifecycleOwner) {
     val observer = LifecycleEventObserver { _, event ->
       if (event == Lifecycle.Event.ON_RESUME) {
         hasNotificationPermission = AttendanceReminderScheduler.hasNotificationPermission(context)
+        nowMinutes = DateTimeHelper.currentMinutesOfDayWib()
+        todayIso = DateTimeHelper.todayIsoDate()
+        if (hasResumedOnce) {
+          onRefresh()
+        } else {
+          hasResumedOnce = true
+        }
       }
     }
     lifecycleOwner.lifecycle.addObserver(observer)
@@ -137,15 +160,17 @@ fun HomeScreen(
   val hasClockedOut = today?.clockOutTime != null
   val schedule = uiState.workSchedule
   val clockOutReminderTime = when (reminderConfig.clockOutTrigger) {
-    ClockOutReminderTrigger.WORK_END -> schedule.workEndTime
-    ClockOutReminderTrigger.CLOCK_OUT_OPEN -> schedule.clockOutOpenTime
+    ClockOutReminderTrigger.WORK_END -> schedule.displayWorkEnd
+    ClockOutReminderTrigger.CLOCK_OUT_OPEN -> schedule.displayClockOutOpen
   }
-  val nowMinutes = DateTimeHelper.currentMinutesOfDayWib()
+  val nowFormatted = DateTimeHelper.formatMinutesHhMm(nowMinutes)
   val clockInWindow = schedule.clockInWindowStatus(nowMinutes)
   val clockOutWindow = schedule.clockOutWindowStatus(nowMinutes)
+  val isDifferentTz = remember(nowMinutes) { DateTimeHelper.isDeviceTimeZoneDifferentFromWib() }
+  val deviceTzLabel = remember(nowMinutes) { DateTimeHelper.deviceTimeZoneOffsetLabel() }
   val displayName = profile?.fullName?.takeIf { it.isNotBlank() } ?: userEmail?.substringBefore("@") ?: "Guru At-Tamam"
   val (year, month) = DateTimeHelper.currentYearMonthWib()
-  val todayLabel = DateTimeHelper.formatDisplayDate(DateTimeHelper.todayIsoDate())
+  val todayLabel = DateTimeHelper.formatDisplayDate(todayIso)
   val monthLabel = DateTimeHelper.formatMonthLabel(year, month)
 
   Box(
@@ -234,6 +259,13 @@ fun HomeScreen(
         )
       }
 
+      AnimatedVisibility(visible = !uiState.scheduleSyncError.isNullOrBlank()) {
+        InlineStatusBanner(
+          message = "${uiState.scheduleSyncError.orEmpty()} Ketuk tombol muat ulang untuk menyinkronkan jadwal terbaru.",
+          tone = BannerTone.WARNING,
+        )
+      }
+
       AnimatedVisibility(
         visible = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
           reminderConfig.remindersEnabled &&
@@ -267,7 +299,7 @@ fun HomeScreen(
                   color = StatusInfo,
                 )
                 Text(
-                  text = "Terima notifikasi setiap jam masuk (${schedule.clockInOpenTime}) & pulang ($clockOutReminderTime WIB).",
+                  text = "Terima notifikasi setiap jam masuk (${schedule.displayClockInOpen}) & pulang ($clockOutReminderTime WIB).",
                   style = MaterialTheme.typography.bodySmall,
                   color = StatusInfo.copy(alpha = 0.9f),
                 )
@@ -424,11 +456,20 @@ fun HomeScreen(
             )
           }
 
-          Text(
-            text = "Jadwal masuk ${schedule.clockInOpenTime}–${schedule.clockInCloseTime} • Tepat ≤ ${schedule.lateCutoffFormatted} • Pulang ${schedule.clockOutOpenTime}–${schedule.clockOutCloseTime} WIB",
-            style = MaterialTheme.typography.labelSmall,
-            color = Color.White.copy(alpha = 0.88f),
-          )
+          Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+              text = "Sekarang: $nowFormatted WIB • Masuk ${schedule.displayClockInOpen}–${schedule.displayClockInClose} • Tepat ≤ ${schedule.lateCutoffFormatted} • Pulang ${schedule.displayClockOutOpen}–${schedule.displayClockOutClose}",
+              style = MaterialTheme.typography.labelSmall,
+              color = Color.White.copy(alpha = 0.92f),
+            )
+            if (isDifferentTz) {
+              Text(
+                text = "Zona waktu perangkat Anda $deviceTzLabel; tombol absen mengikuti jam WIB (UTC+7).",
+                style = MaterialTheme.typography.labelSmall,
+                color = Color.White.copy(alpha = 0.78f),
+              )
+            }
+          }
 
           Row(
             modifier = Modifier.fillMaxWidth(),
@@ -437,7 +478,7 @@ fun HomeScreen(
             val clockInEnabled = !hasClockedIn && clockInWindow == ScheduleWindowStatus.OPEN
             val clockInLabel = when {
               hasClockedIn -> "Sudah Masuk"
-              clockInWindow == ScheduleWindowStatus.BEFORE_OPEN -> "Buka ${schedule.clockInOpenTime}"
+              clockInWindow == ScheduleWindowStatus.BEFORE_OPEN -> "Buka ${schedule.displayClockInOpen}"
               clockInWindow == ScheduleWindowStatus.AFTER_CLOSE -> "Masuk Ditutup"
               else -> "Absen Masuk"
             }
@@ -473,7 +514,7 @@ fun HomeScreen(
             val clockOutLabel = when {
               hasClockedOut -> "Sudah Pulang"
               !hasClockedIn -> "Absen Pulang"
-              clockOutWindow == ScheduleWindowStatus.BEFORE_OPEN -> "Buka ${schedule.clockOutOpenTime}"
+              clockOutWindow == ScheduleWindowStatus.BEFORE_OPEN -> "Buka ${schedule.displayClockOutOpen}"
               clockOutWindow == ScheduleWindowStatus.AFTER_CLOSE -> "Pulang Ditutup"
               else -> "Absen Pulang"
             }
@@ -506,6 +547,26 @@ fun HomeScreen(
                 maxLines = 1,
               )
             }
+          }
+
+          val windowStatusHint = when {
+            !hasClockedIn && clockInWindow == ScheduleWindowStatus.BEFORE_OPEN ->
+              "Absen masuk belum dibuka. Akan terbuka otomatis pukul ${schedule.displayClockInOpen} WIB."
+            !hasClockedIn && clockInWindow == ScheduleWindowStatus.AFTER_CLOSE ->
+              "Waktu absen masuk sudah tutup (batas ${schedule.displayClockInClose} WIB, sekarang $nowFormatted WIB)."
+            hasClockedIn && !hasClockedOut && clockOutWindow == ScheduleWindowStatus.BEFORE_OPEN ->
+              "Absen pulang belum dibuka. Akan terbuka otomatis pukul ${schedule.displayClockOutOpen} WIB."
+            hasClockedIn && !hasClockedOut && clockOutWindow == ScheduleWindowStatus.AFTER_CLOSE ->
+              "Waktu absen pulang sudah tutup (batas ${schedule.displayClockOutClose} WIB, sekarang $nowFormatted WIB)."
+            else -> null
+          }
+          if (windowStatusHint != null) {
+            Text(
+              text = windowStatusHint,
+              style = MaterialTheme.typography.bodySmall,
+              color = Color.White.copy(alpha = 0.86f),
+              modifier = Modifier.testTag("home_window_status_hint"),
+            )
           }
         }
       }
@@ -597,7 +658,7 @@ fun HomeScreen(
               )
               Text(
                 text = if (reminderConfig.remindersEnabled) {
-                  "Aktif • Masuk ${schedule.clockInOpenTime} • Pulang $clockOutReminderTime WIB"
+                  "Aktif • Masuk ${schedule.displayClockInOpen} • Pulang $clockOutReminderTime WIB"
                 } else {
                   "Nonaktif"
                 },

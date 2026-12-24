@@ -277,6 +277,11 @@ data class WorkSchedule(
     return h * 60 + m
   }
 
+  private fun formatNormalized(raw: String, fallbackMinutes: Int): String {
+    val mins = parseMinutes(raw, fallbackMinutes)
+    return String.format(java.util.Locale.US, "%02d:%02d", mins / 60, mins % 60)
+  }
+
   val clockInOpenMinutes: Int
     get() = parseMinutes(clockInOpenTime, 6 * 60)
 
@@ -304,17 +309,53 @@ data class WorkSchedule(
   val clockOutCloseMinutes: Int
     get() = parseMinutes(clockOutCloseTime, 18 * 60)
 
-  fun clockInWindowStatus(nowMinutes: Int): ScheduleWindowStatus = when {
-    nowMinutes < clockInOpenMinutes -> ScheduleWindowStatus.BEFORE_OPEN
-    nowMinutes > clockInCloseMinutes -> ScheduleWindowStatus.AFTER_CLOSE
-    else -> ScheduleWindowStatus.OPEN
+  val displayClockInOpen: String
+    get() = formatNormalized(clockInOpenTime, 6 * 60)
+
+  val displayClockInClose: String
+    get() = formatNormalized(clockInCloseTime, 9 * 60)
+
+  val displayWorkStart: String
+    get() = formatNormalized(workStartTime, 7 * 60)
+
+  val displayWorkEnd: String
+    get() = formatNormalized(workEndTime, 14 * 60)
+
+  val displayClockOutOpen: String
+    get() = formatNormalized(clockOutOpenTime, 13 * 60)
+
+  val displayClockOutClose: String
+    get() = formatNormalized(clockOutCloseTime, 18 * 60)
+
+  private fun evaluateWindowStatus(
+    nowMinutes: Int,
+    openMinutes: Int,
+    closeMinutes: Int,
+  ): ScheduleWindowStatus {
+    val now = nowMinutes.coerceIn(0, 23 * 60 + 59)
+    val open = openMinutes.coerceIn(0, 23 * 60 + 59)
+    val close = closeMinutes.coerceIn(0, 23 * 60 + 59)
+    return if (open <= close) {
+      when {
+        now < open -> ScheduleWindowStatus.BEFORE_OPEN
+        now > close -> ScheduleWindowStatus.AFTER_CLOSE
+        else -> ScheduleWindowStatus.OPEN
+      }
+    } else {
+      // Rentang lintas tengah malam (misal 22:00 - 06:00)
+      if (now >= open || now <= close) {
+        ScheduleWindowStatus.OPEN
+      } else {
+        ScheduleWindowStatus.BEFORE_OPEN
+      }
+    }
   }
 
-  fun clockOutWindowStatus(nowMinutes: Int): ScheduleWindowStatus = when {
-    nowMinutes < clockOutOpenMinutes -> ScheduleWindowStatus.BEFORE_OPEN
-    nowMinutes > clockOutCloseMinutes -> ScheduleWindowStatus.AFTER_CLOSE
-    else -> ScheduleWindowStatus.OPEN
-  }
+  fun clockInWindowStatus(nowMinutes: Int): ScheduleWindowStatus =
+    evaluateWindowStatus(nowMinutes, clockInOpenMinutes, clockInCloseMinutes)
+
+  fun clockOutWindowStatus(nowMinutes: Int): ScheduleWindowStatus =
+    evaluateWindowStatus(nowMinutes, clockOutOpenMinutes, clockOutCloseMinutes)
 
   fun isLateAt(nowMinutes: Int): Boolean = nowMinutes > lateCutoffMinutes
 

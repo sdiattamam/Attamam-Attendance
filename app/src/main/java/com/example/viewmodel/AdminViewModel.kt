@@ -607,6 +607,7 @@ class AdminViewModel(
     workEnd: String,
     clockOutOpen: String,
     clockOutClose: String,
+    onScheduleSaved: (WorkSchedule) -> Unit = {},
   ) {
     viewModelScope.launch {
       _uiState.value = _uiState.value.copy(actionState = UiState.Loading)
@@ -629,6 +630,7 @@ class AdminViewModel(
             "Jadwal jam kerja disimpan! Batas tepat waktu: ${saved.lateCutoffFormatted} WIB."
           ),
         )
+        onScheduleSaved(saved)
         recomputeReportAndLeaderboard()
       } catch (ce: CancellationException) {
         throw ce

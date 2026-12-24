@@ -22,6 +22,7 @@ import kotlinx.coroutines.launch
 data class AttendanceUiState(
   val officeLocation: OfficeLocation? = null,
   val workSchedule: WorkSchedule = WorkSchedule.DEFAULT,
+  val scheduleSyncError: String? = null,
   val todayAttendance: Attendance? = null,
   val monthlySummary: AttendanceSummary = AttendanceSummary(),
   val geofenceStatus: GeofenceStatus? = null,
@@ -39,30 +40,63 @@ class AttendanceViewModel(
   private val _uiState = MutableStateFlow(AttendanceUiState())
   val uiState: StateFlow<AttendanceUiState> = _uiState.asStateFlow()
 
+  fun applyWorkSchedule(schedule: WorkSchedule) {
+    _uiState.value = _uiState.value.copy(
+      workSchedule = schedule,
+      scheduleSyncError = null,
+    )
+  }
+
   fun loadDashboard(userId: String) {
     viewModelScope.launch {
       _uiState.value = _uiState.value.copy(isLoadingDashboard = true, dashboardError = null)
-      try {
-        val (year, month) = DateTimeHelper.currentYearMonthWib()
-        val office = attendanceRepository.getActiveOfficeLocation()
-        val schedule = attendanceRepository.getActiveWorkSchedule()
-        val today = attendanceRepository.getTodayAttendance(userId)
-        val summary = attendanceRepository.getMonthlySummary(userId, year, month)
-        _uiState.value = _uiState.value.copy(
-          officeLocation = office,
-          workSchedule = schedule,
-          todayAttendance = today,
-          monthlySummary = summary,
-          isLoadingDashboard = false,
-        )
+      val current = _uiState.value
+      val (year, month) = DateTimeHelper.currentYearMonthWib()
+
+      val scheduleResult = attendanceRepository.fetchActiveWorkSchedule()
+      val updatedSchedule = scheduleResult.getOrElse { current.workSchedule }
+      val scheduleErr = scheduleResult.exceptionOrNull()?.let { err ->
+        if (err is CancellationException) throw err
+        err.toUserMessage("Gagal mengambil jadwal jam kerja terbaru dari server.")
+      }
+
+      var firstError: String? = null
+      val office = try {
+        attendanceRepository.getActiveOfficeLocation()
       } catch (ce: CancellationException) {
         throw ce
       } catch (e: Exception) {
-        _uiState.value = _uiState.value.copy(
-          isLoadingDashboard = false,
-          dashboardError = e.toUserMessage("Gagal memuat ringkasan absensi."),
-        )
+        firstError = firstError ?: e.toUserMessage("Gagal memuat ringkasan absensi.")
+        current.officeLocation
       }
+
+      val today = try {
+        attendanceRepository.getTodayAttendance(userId)
+      } catch (ce: CancellationException) {
+        throw ce
+      } catch (e: Exception) {
+        firstError = firstError ?: e.toUserMessage("Gagal memuat status presensi hari ini.")
+        current.todayAttendance
+      }
+
+      val summary = try {
+        attendanceRepository.getMonthlySummary(userId, year, month)
+      } catch (ce: CancellationException) {
+        throw ce
+      } catch (e: Exception) {
+        firstError = firstError ?: e.toUserMessage("Gagal memuat ringkasan bulanan.")
+        current.monthlySummary
+      }
+
+      _uiState.value = _uiState.value.copy(
+        officeLocation = office,
+        workSchedule = updatedSchedule,
+        scheduleSyncError = scheduleErr,
+        todayAttendance = today,
+        monthlySummary = summary,
+        isLoadingDashboard = false,
+        dashboardError = firstError,
+      )
     }
   }
 
@@ -151,8 +185,11 @@ class AttendanceViewModel(
           )
         }
 
-        val schedule = attendanceRepository.getActiveWorkSchedule()
-        _uiState.value = _uiState.value.copy(workSchedule = schedule)
+        val schedule = attendanceRepository.fetchActiveWorkSchedule().getOrElse { err ->
+          if (err is CancellationException) throw err
+          _uiState.value.workSchedule
+        }
+        _uiState.value = _uiState.value.copy(workSchedule = schedule, scheduleSyncError = null)
 
         val saved = attendanceRepository.clockIn(
           userId = userId,
@@ -234,8 +271,11 @@ class AttendanceViewModel(
           )
         }
 
-        val schedule = attendanceRepository.getActiveWorkSchedule()
-        _uiState.value = _uiState.value.copy(workSchedule = schedule)
+        val schedule = attendanceRepository.fetchActiveWorkSchedule().getOrElse { err ->
+          if (err is CancellationException) throw err
+          _uiState.value.workSchedule
+        }
+        _uiState.value = _uiState.value.copy(workSchedule = schedule, scheduleSyncError = null)
 
         val saved = attendanceRepository.clockOut(
           userId = userId,

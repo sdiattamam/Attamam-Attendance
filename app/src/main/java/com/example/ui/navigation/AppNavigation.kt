@@ -150,6 +150,13 @@ fun AttamamAppRoot(
     }
   }
 
+  LaunchedEffect(adminState.workSchedule) {
+    val sched = adminState.workSchedule
+    if (sched.id.isNotBlank() || sched.updatedAt != null) {
+      attendanceViewModel.applyWorkSchedule(sched)
+    }
+  }
+
   LaunchedEffect(adminState.actionState) {
     if (adminState.actionState is com.example.util.UiState.Success) {
       authState.userId?.let { uid ->
@@ -480,6 +487,9 @@ fun AttamamAppRoot(
               workEnd = end,
               clockOutOpen = outOpen,
               clockOutClose = outClose,
+              onScheduleSaved = { saved ->
+                attendanceViewModel.applyWorkSchedule(saved)
+              },
             )
           },
           onSaveLocation = { existingId, name, lat, lng, radius, active ->
@@ -512,15 +522,15 @@ fun AttamamAppRoot(
       composable<RouteProfile> {
         val schedule = attendanceState.workSchedule
         val outTime = when (reminderConfig.clockOutTrigger) {
-          com.example.data.local.ClockOutReminderTrigger.WORK_END -> schedule.workEndTime
-          com.example.data.local.ClockOutReminderTrigger.CLOCK_OUT_OPEN -> schedule.clockOutOpenTime
+          com.example.data.local.ClockOutReminderTrigger.WORK_END -> schedule.displayWorkEnd
+          com.example.data.local.ClockOutReminderTrigger.CLOCK_OUT_OPEN -> schedule.displayClockOutOpen
         }
         ProfileScreen(
           fallbackProfile = authState.profile,
           userEmail = authState.userEmail,
           uiState = profileState,
           remindersEnabled = reminderConfig.remindersEnabled,
-          reminderScheduleSummary = "Masuk ${schedule.clockInOpenTime} • Pulang $outTime WIB",
+          reminderScheduleSummary = "Masuk ${schedule.displayClockInOpen} • Pulang $outTime WIB",
           onToggleReminders = { enabled -> reminderViewModel.setRemindersEnabled(enabled) },
           onSetThemeMode = { mode -> themeViewModel.setThemeMode(mode) },
           onUpdateProfile = { name, nip, dept ->

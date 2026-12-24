@@ -319,9 +319,11 @@ class AdminRepository {
     return client.postgrest
       .from(SupabaseProvider.TABLE_WORK_SCHEDULES)
       .select {
+        order(column = "updated_at", order = Order.DESCENDING)
         limit(1)
       }
-      .decodeSingleOrNull<com.example.data.model.WorkSchedule>()
+      .decodeList<com.example.data.model.WorkSchedule>()
+      .firstOrNull()
   }
 
   suspend fun saveWorkSchedule(
@@ -375,22 +377,26 @@ class AdminRepository {
     )
 
     val client = SupabaseProvider.requireClient()
-    return if (existingId.isNullOrBlank()) {
-      client.postgrest
-        .from(SupabaseProvider.TABLE_WORK_SCHEDULES)
-        .insert(payload) { select() }
-        .decodeSingle<com.example.data.model.WorkSchedule>()
-    } else {
-      client.postgrest
+    // Pastikan selalu memperbarui baris jadwal terbaru agar tidak tercipta duplikat di database
+    val targetId = existingId?.takeIf { it.isNotBlank() } ?: getWorkSchedule()?.id?.takeIf { it.isNotBlank() }
+    if (!targetId.isNullOrBlank()) {
+      val updated = client.postgrest
         .from(SupabaseProvider.TABLE_WORK_SCHEDULES)
         .update(payload) {
           select()
           filter {
-            eq("id", existingId)
+            eq("id", targetId)
           }
         }
-        .decodeSingle<com.example.data.model.WorkSchedule>()
+        .decodeList<com.example.data.model.WorkSchedule>()
+        .firstOrNull()
+      if (updated != null) return updated
     }
+
+    return client.postgrest
+      .from(SupabaseProvider.TABLE_WORK_SCHEDULES)
+      .insert(payload) { select() }
+      .decodeSingle<com.example.data.model.WorkSchedule>()
   }
 }
 

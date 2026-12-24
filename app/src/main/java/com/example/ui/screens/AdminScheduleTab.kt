@@ -42,7 +42,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -54,7 +56,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.data.model.ScheduleWindowStatus
 import com.example.data.model.WorkSchedule
+import kotlinx.coroutines.delay
 import com.example.ui.components.BannerTone
 import com.example.ui.components.InlineStatusBanner
 import com.example.ui.components.StatusPill
@@ -91,28 +95,36 @@ fun AdminScheduleTabContent(
     clockOutClose: String,
   ) -> Unit,
 ) {
-  var clockInOpen by rememberSaveable(schedule.updatedAt, schedule.clockInOpenTime) {
-    mutableStateOf(schedule.clockInOpenTime)
+  var clockInOpen by rememberSaveable(schedule.id, schedule.updatedAt, schedule.displayClockInOpen) {
+    mutableStateOf(schedule.displayClockInOpen)
   }
-  var clockInClose by rememberSaveable(schedule.updatedAt, schedule.clockInCloseTime) {
-    mutableStateOf(schedule.clockInCloseTime)
+  var clockInClose by rememberSaveable(schedule.id, schedule.updatedAt, schedule.displayClockInClose) {
+    mutableStateOf(schedule.displayClockInClose)
   }
-  var workStart by rememberSaveable(schedule.updatedAt, schedule.workStartTime) {
-    mutableStateOf(schedule.workStartTime)
+  var workStart by rememberSaveable(schedule.id, schedule.updatedAt, schedule.displayWorkStart) {
+    mutableStateOf(schedule.displayWorkStart)
   }
-  var toleranceMinutes by rememberSaveable(schedule.updatedAt, schedule.lateToleranceMinutes) {
+  var toleranceMinutes by rememberSaveable(schedule.id, schedule.updatedAt, schedule.lateToleranceMinutes) {
     mutableIntStateOf(schedule.lateToleranceMinutes)
   }
-  var workEnd by rememberSaveable(schedule.updatedAt, schedule.workEndTime) {
-    mutableStateOf(schedule.workEndTime)
+  var workEnd by rememberSaveable(schedule.id, schedule.updatedAt, schedule.displayWorkEnd) {
+    mutableStateOf(schedule.displayWorkEnd)
   }
-  var clockOutOpen by rememberSaveable(schedule.updatedAt, schedule.clockOutOpenTime) {
-    mutableStateOf(schedule.clockOutOpenTime)
+  var clockOutOpen by rememberSaveable(schedule.id, schedule.updatedAt, schedule.displayClockOutOpen) {
+    mutableStateOf(schedule.displayClockOutOpen)
   }
-  var clockOutClose by rememberSaveable(schedule.updatedAt, schedule.clockOutCloseTime) {
-    mutableStateOf(schedule.clockOutCloseTime)
+  var clockOutClose by rememberSaveable(schedule.id, schedule.updatedAt, schedule.displayClockOutClose) {
+    mutableStateOf(schedule.displayClockOutClose)
   }
   var activePickerField by remember { mutableStateOf<ScheduleTimeField?>(null) }
+  var nowMinutes by remember { mutableIntStateOf(DateTimeHelper.currentMinutesOfDayWib()) }
+
+  LaunchedEffect(Unit) {
+    while (true) {
+      delay(10_000L)
+      nowMinutes = DateTimeHelper.currentMinutesOfDayWib()
+    }
+  }
 
   val previewSchedule = WorkSchedule(
     clockInOpenTime = clockInOpen,
@@ -123,6 +135,9 @@ fun AdminScheduleTabContent(
     clockOutOpenTime = clockOutOpen,
     clockOutCloseTime = clockOutClose,
   )
+  val nowFormatted = DateTimeHelper.formatMinutesHhMm(nowMinutes)
+  val previewClockInStatus = previewSchedule.clockInWindowStatus(nowMinutes)
+  val previewClockOutStatus = previewSchedule.clockOutWindowStatus(nowMinutes)
 
   activePickerField?.let { field ->
     val currentValue = when (field) {
@@ -133,45 +148,47 @@ fun AdminScheduleTabContent(
       ScheduleTimeField.CLOCK_OUT_OPEN -> clockOutOpen
       ScheduleTimeField.CLOCK_OUT_CLOSE -> clockOutClose
     }
-    val totalMin = DateTimeHelper.parseHhMmToMinutes(currentValue) ?: (7 * 60)
-    val pickerState = rememberTimePickerState(
-      initialHour = totalMin / 60,
-      initialMinute = totalMin % 60,
-      is24Hour = true,
-    )
+    key(field, currentValue) {
+      val totalMin = DateTimeHelper.parseHhMmToMinutes(currentValue) ?: (7 * 60)
+      val pickerState = rememberTimePickerState(
+        initialHour = totalMin / 60,
+        initialMinute = totalMin % 60,
+        is24Hour = true,
+      )
 
-    AlertDialog(
-      onDismissRequest = { activePickerField = null },
-      title = { Text(field.dialogTitle, style = MaterialTheme.typography.titleMedium) },
-      text = {
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.Center,
-        ) {
-          TimePicker(state = pickerState)
-        }
-      },
-      confirmButton = {
-        Button(
-          onClick = {
-            val formatted = DateTimeHelper.formatMinutesHhMm(pickerState.hour * 60 + pickerState.minute)
-            when (field) {
-              ScheduleTimeField.CLOCK_IN_OPEN -> clockInOpen = formatted
-              ScheduleTimeField.CLOCK_IN_CLOSE -> clockInClose = formatted
-              ScheduleTimeField.WORK_START -> workStart = formatted
-              ScheduleTimeField.WORK_END -> workEnd = formatted
-              ScheduleTimeField.CLOCK_OUT_OPEN -> clockOutOpen = formatted
-              ScheduleTimeField.CLOCK_OUT_CLOSE -> clockOutClose = formatted
-            }
-            activePickerField = null
-          },
-          modifier = Modifier.testTag("admin_schedule_picker_confirm"),
-        ) { Text("Pilih") }
-      },
-      dismissButton = {
-        TextButton(onClick = { activePickerField = null }) { Text("Batal") }
-      },
-    )
+      AlertDialog(
+        onDismissRequest = { activePickerField = null },
+        title = { Text(field.dialogTitle, style = MaterialTheme.typography.titleMedium) },
+        text = {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.Center,
+          ) {
+            TimePicker(state = pickerState)
+          }
+        },
+        confirmButton = {
+          Button(
+            onClick = {
+              val formatted = DateTimeHelper.formatMinutesHhMm(pickerState.hour * 60 + pickerState.minute)
+              when (field) {
+                ScheduleTimeField.CLOCK_IN_OPEN -> clockInOpen = formatted
+                ScheduleTimeField.CLOCK_IN_CLOSE -> clockInClose = formatted
+                ScheduleTimeField.WORK_START -> workStart = formatted
+                ScheduleTimeField.WORK_END -> workEnd = formatted
+                ScheduleTimeField.CLOCK_OUT_OPEN -> clockOutOpen = formatted
+                ScheduleTimeField.CLOCK_OUT_CLOSE -> clockOutClose = formatted
+              }
+              activePickerField = null
+            },
+            modifier = Modifier.testTag("admin_schedule_picker_confirm"),
+          ) { Text("Pilih") }
+        },
+        dismissButton = {
+          TextButton(onClick = { activePickerField = null }) { Text("Batal") }
+        },
+      )
+    }
   }
 
   val tolerancePresets = listOf(0, 5, 10, 15, 20, 30, 45)
@@ -228,6 +245,48 @@ fun AdminScheduleTabContent(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onPrimaryContainer,
           )
+          Text(
+            text = "Simulasi saat ini ($nowFormatted WIB):",
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
+          )
+          Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            StatusPill(
+              label = when (previewClockInStatus) {
+                ScheduleWindowStatus.OPEN -> "Masuk: DIBUKA"
+                ScheduleWindowStatus.BEFORE_OPEN -> "Masuk: BELUM BUKA"
+                ScheduleWindowStatus.AFTER_CLOSE -> "Masuk: DITUTUP"
+              },
+              background = when (previewClockInStatus) {
+                ScheduleWindowStatus.OPEN -> StatusSuccessContainer
+                ScheduleWindowStatus.BEFORE_OPEN -> StatusWarningContainer
+                ScheduleWindowStatus.AFTER_CLOSE -> StatusInfoContainer
+              },
+              foreground = when (previewClockInStatus) {
+                ScheduleWindowStatus.OPEN -> StatusSuccess
+                ScheduleWindowStatus.BEFORE_OPEN -> StatusWarning
+                ScheduleWindowStatus.AFTER_CLOSE -> StatusInfo
+              },
+            )
+            StatusPill(
+              label = when (previewClockOutStatus) {
+                ScheduleWindowStatus.OPEN -> "Pulang: DIBUKA"
+                ScheduleWindowStatus.BEFORE_OPEN -> "Pulang: BELUM BUKA"
+                ScheduleWindowStatus.AFTER_CLOSE -> "Pulang: DITUTUP"
+              },
+              background = when (previewClockOutStatus) {
+                ScheduleWindowStatus.OPEN -> StatusSuccessContainer
+                ScheduleWindowStatus.BEFORE_OPEN -> StatusWarningContainer
+                ScheduleWindowStatus.AFTER_CLOSE -> StatusInfoContainer
+              },
+              foreground = when (previewClockOutStatus) {
+                ScheduleWindowStatus.OPEN -> StatusSuccess
+                ScheduleWindowStatus.BEFORE_OPEN -> StatusWarning
+                ScheduleWindowStatus.AFTER_CLOSE -> StatusInfo
+              },
+            )
+          }
         }
       }
     }
